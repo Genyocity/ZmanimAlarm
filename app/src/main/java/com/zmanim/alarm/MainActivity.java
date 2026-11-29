@@ -10,10 +10,12 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.location.Location;
+import android.location.LocationListener;
 import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
@@ -49,6 +51,7 @@ public class MainActivity extends Activity {
 
     private String pendingAudioUri = "";
     private TextView pendingAudioLabel;
+    private LocationListener activeListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -74,7 +77,7 @@ public class MainActivity extends Activity {
             AlarmStorage.setAutoGpsEnabled(this, isChecked);
             refreshDisplay();
             if (isChecked) {
-                requestPermissionsAndFetchLocation(true);
+                requestPermissionsAndFetchLocation(true, true);
             }
         });
         root.addView(autoGpsSwitch);
@@ -88,7 +91,7 @@ public class MainActivity extends Activity {
         gpsBtn.setOnClickListener(v -> {
             AlarmStorage.setAutoGpsEnabled(this, true);
             autoGpsSwitch.setChecked(true);
-            requestPermissionsAndFetchLocation(true);
+            requestPermissionsAndFetchLocation(true, true);
         });
         locBtnRow.addView(gpsBtn);
 
@@ -155,9 +158,23 @@ public class MainActivity extends Activity {
         root.addView(zmanimListContainer);
 
         setContentView(scrollView);
-        requestPermissionsAndFetchLocation(AlarmStorage.isAutoGpsEnabled(this));
+        requestPermissionsAndFetchLocation(AlarmStorage.isAutoGpsEnabled(this), false);
         checkExactAlarmPermission();
         refreshDisplay();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (AlarmStorage.isAutoGpsEnabled(this)) {
+            fetchFreshLocation(false);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopActiveLocationUpdates();
     }
 
     private void refreshDisplay() {
@@ -228,15 +245,14 @@ public class MainActivity extends Activity {
             TextView alarmSummary = new TextView(this);
             if (cfg.enabled) {
                 alarmSummary.setText("Alarm ON: " + cfg.minutesBefore + "m before | Blare "
-                        + cfg.blareSeconds + "s | Snooze " + cfg.snoozeMinutes + "m (max " + cfg.maxRepeats + "x)");
-                alarmSummary.setTextColor(Color.parseColor("#0D47A1"));
+                + cfg.blareSeconds + "s | Snooze " + cfg.snoozeMinutes + "m (max " + cfg.maxRepeats + "x)");
+            alarmSummary.setTextColor(Color.parseColor("#0D47A1"));
             } else {
-                alarmSummary.setText("Alarm OFF");
-                alarmSummary.setTextColor(Color.GRAY);
+            alarmSummary.setText("Alarm OFF");
+            alarmSummary.setTextColor(Color.GRAY);
             }
             alarmSummary.setPadding(0, 6, 0, 10);
             card.addView(alarmSummary);
-
             Button configBtn = new Button(this);
             configBtn.setText("Configure Alarm");
             configBtn.setOnClickListener(v -> showAlarmConfigDialog(zmanKey));
@@ -265,7 +281,7 @@ public class MainActivity extends Activity {
             daysLabel.setPadding(0, 16, 0, 8);
             layout.addView(daysLabel);
             String[] dayNames = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-            CheckBox[] dayBoxes = new CheckBox[7];
+            CheckBox[] dayBoxes = new CheckBox;
             LinearLayout daysRow = new LinearLayout(this);
             daysRow.setOrientation(LinearLayout.VERTICAL);
             for (int i = 0; i < 7; i++) {
@@ -385,6 +401,7 @@ public class MainActivity extends Activity {
             try {
             double lat = Double.parseDouble(latInput.getText().toString());
             double lon = Double.parseDouble(lonInput.getText().toString());
+            stopActiveLocationUpdates();
             AlarmStorage.setAutoGpsEnabled(this, false);
             autoGpsSwitch.setChecked(false);
             AlarmStorage.saveLocation(this, lat, lon);
@@ -397,7 +414,7 @@ public class MainActivity extends Activity {
             .setNegativeButton("Cancel", null)
             .show();
             }
-            private void requestPermissionsAndFetchLocation(boolean shouldFetchGps) {
+            private void requestPermissionsAndFetchLocation(boolean shouldFetchGps, boolean userTriggered) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(new String[]{
             Manifest.permission.ACCESS_FINE_LOCATION,
@@ -411,38 +428,85 @@ public class MainActivity extends Activity {
             }, REQ_PERMISSIONS);
             }
             if (shouldFetchGps) {
-            fetchFreshLocation();
+            fetchFreshLocation(userTriggered);
             }
             }
-            private void fetchFreshLocation() {
+            private void fetchFreshLocation(boolean userTriggered) {
             if (!AlarmStorage.isAutoGpsEnabled(this)) return;
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
             && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            if (userTriggered) {
+            Toast.makeText(this, "Location permission not granted", Toast.LENGTH_SHORT).show();
+            }
             return;
             }
             LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
             if (lm == null) return;
-            Location loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-            if (loc == null) loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
-            if (loc != null) {
+            boolean gpsEnabled = lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
+            boolean netEnabled = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+            if (!gpsEnabled && !netEnabled) {
+            if (userTriggered) {
+            Toast.makeText(this, "Turn on Location Services in phone settings", Toast.LENGTH_LONG).show();
+            }
+            return;
+            }
+            if (userTriggered) {
+            Toast.makeText(this, "Updating location...", Toast.LENGTH_SHORT).show();
+            }
+            // Pick the newer of cached GPS vs cached Network location immediately
+            Location bestCached = null;
+            Location gpsCached = gpsEnabled ? lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) : null;
+            Location netCached = netEnabled ? lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) : null;
+            if (gpsCached != null && netCached != null) {
+            bestCached = gpsCached.getTime() >= netCached.getTime() ? gpsCached : netCached;
+            } else {
+            bestCached = gpsCached != null ? gpsCached : netCached;
+            }
+            if (bestCached != null) {
+            applyNewLocation(bestCached, false);
+            }
+            // Request active updates from BOTH Network (fast indoors) and GPS (accurate outdoors)
+            stopActiveLocationUpdates();
+            activeListener = new LocationListener() {
+            @Override
+            public void onLocationChanged(Location freshLoc) {
+            if (freshLoc != null && AlarmStorage.isAutoGpsEnabled(MainActivity.this)) {
+            applyNewLocation(freshLoc, userTriggered);
+            stopActiveLocationUpdates();
+            }
+            }
+            @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+            @Override public void onProviderEnabled(String provider) {}
+            @Override public void onProviderDisabled(String provider) {}
+            };
+            try {
+            if (netEnabled) {
+            lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 0L, 0f, activeListener, Looper.getMainLooper());
+            }
+            if (gpsEnabled) {
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0L, 0f, activeListener, Looper.getMainLooper());
+            }
+            } catch (Exception ignored) {
+            }
+            }
+            private void applyNewLocation(Location loc, boolean showToast) {
             AlarmStorage.saveLocation(this, loc.getLatitude(), loc.getLongitude());
             AlarmScheduler.rescheduleAll(this);
             refreshDisplay();
+            if (showToast) {
+            Toast.makeText(this, String.format("Location Updated (%.4f, %.4f)", loc.getLatitude(), loc.getLongitude()), Toast.LENGTH_SHORT).show();
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            String provider = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
-            ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
+            }
+            private void stopActiveLocationUpdates() {
+            if (activeListener != null) {
+            LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+            if (lm != null) {
             try {
-            lm.getCurrentLocation(provider, null, getMainExecutor(), freshLoc -> {
-            if (freshLoc != null && AlarmStorage.isAutoGpsEnabled(this)) {
-            AlarmStorage.saveLocation(this, freshLoc.getLatitude(), freshLoc.getLongitude());
-            AlarmScheduler.rescheduleAll(this);
-            refreshDisplay();
-            Toast.makeText(this, "GPS Location Updated", Toast.LENGTH_SHORT).show();
-            }
-            });
+            lm.removeUpdates(activeListener);
             } catch (Exception ignored) {
             }
+            }
+            activeListener = null;
             }
             }
             private void checkExactAlarmPermission() {
@@ -458,7 +522,7 @@ public class MainActivity extends Activity {
             public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
             super.onRequestPermissionsResult(requestCode, permissions, grantResults);
             if (AlarmStorage.isAutoGpsEnabled(this)) {
-            fetchFreshLocation();
+            fetchFreshLocation(true);
             }
             }
 }
