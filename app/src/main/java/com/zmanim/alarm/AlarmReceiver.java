@@ -21,11 +21,14 @@ public class AlarmReceiver extends BroadcastReceiver {
 
         if ("com.zmanim.alarm.TRIGGER_ALARM".equals(action)) {
             String zmanKey = intent.getStringExtra("zmanKey");
+            String alarmId = intent.getStringExtra("alarmId");
+            if (alarmId == null) alarmId = "default";
             int attemptNumber = intent.getIntExtra("attemptNumber", 1);
             if (zmanKey == null) return;
 
             Intent serviceIntent = new Intent(context, AlarmService.class);
             serviceIntent.putExtra("zmanKey", zmanKey);
+            serviceIntent.putExtra("alarmId", alarmId);
             serviceIntent.putExtra("attemptNumber", attemptNumber);
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

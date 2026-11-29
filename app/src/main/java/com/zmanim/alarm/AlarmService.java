@@ -28,6 +28,7 @@ public class AlarmService extends Service {
     private PowerManager.WakeLock wakeLock;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String currentZmanKey;
+    private String currentAlarmId = "default";
     private int currentAttempt = 1;
     private boolean userInteracted = false;
 
@@ -43,7 +44,8 @@ public class AlarmService extends Service {
             userInteracted = true;
             stopAudioAndCleanup();
             if (currentZmanKey != null) {
-                AlarmScheduler.scheduleNextForZman(this, currentZmanKey);
+                AlarmStorage.AlarmConfig cfg = AlarmStorage.getAlarmById(this, currentZmanKey, currentAlarmId);
+                AlarmScheduler.scheduleAlarm(this, cfg);
             }
             stopSelf();
             return START_NOT_STICKY;
@@ -53,11 +55,11 @@ public class AlarmService extends Service {
             userInteracted = true;
             stopAudioAndCleanup();
             if (currentZmanKey != null) {
-                AlarmStorage.AlarmConfig cfg = AlarmStorage.getAlarmConfig(this, currentZmanKey);
+                AlarmStorage.AlarmConfig cfg = AlarmStorage.getAlarmById(this, currentZmanKey, currentAlarmId);
                 if (currentAttempt < cfg.maxRepeats) {
-                    AlarmScheduler.scheduleSnoozeOrRepeat(this, currentZmanKey, currentAttempt + 1, cfg.snoozeMinutes);
+                    AlarmScheduler.scheduleSnoozeOrRepeat(this, currentZmanKey, currentAlarmId, currentAttempt + 1, cfg.snoozeMinutes);
                 } else {
-                    AlarmScheduler.scheduleNextForZman(this, currentZmanKey);
+                    AlarmScheduler.scheduleAlarm(this, cfg);
                 }
             }
             stopSelf();
@@ -65,6 +67,8 @@ public class AlarmService extends Service {
         }
 
         currentZmanKey = intent.getStringExtra("zmanKey");
+        String incomingId = intent.getStringExtra("alarmId");
+        currentAlarmId = (incomingId != null) ? incomingId : "default";
         currentAttempt = intent.getIntExtra("attemptNumber", 1);
         userInteracted = false;
 
@@ -73,14 +77,17 @@ public class AlarmService extends Service {
             return START_NOT_STICKY;
         }
 
-        AlarmStorage.AlarmConfig config = AlarmStorage.getAlarmConfig(this, currentZmanKey);
+        AlarmStorage.AlarmConfig config = AlarmStorage.getAlarmById(this, currentZmanKey, currentAlarmId);
         acquireWakeLock();
         createNotificationChannel();
-        startForeground(1001, buildNotification(currentZmanKey, currentAttempt, config.maxRepeats));
 
+        String displayTitle = currentZmanKey + " (" + config.minutesBefore + "m before)";
+        startForeground(1001, buildNotification(displayTitle, currentAttempt, config.maxRepeats));
+
+        // Launch full-screen ring UI
         Intent ringUi = new Intent(this, AlarmRingActivity.class);
         ringUi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        ringUi.putExtra("zmanKey", currentZmanKey);
+        ringUi.putExtra("zmanKey", displayTitle);
         ringUi.putExtra("attemptNumber", currentAttempt);
         ringUi.putExtra("maxRepeats", config.maxRepeats);
         startActivity(ringUi);
@@ -92,9 +99,9 @@ public class AlarmService extends Service {
             if (!userInteracted) {
                 stopAudioAndCleanup();
                 if (currentAttempt < config.maxRepeats) {
-                    AlarmScheduler.scheduleSnoozeOrRepeat(this, currentZmanKey, currentAttempt + 1, config.snoozeMinutes);
+                    AlarmScheduler.scheduleSnoozeOrRepeat(this, currentZmanKey, currentAlarmId, currentAttempt + 1, config.snoozeMinutes);
                 } else {
-                    AlarmScheduler.scheduleNextForZman(this, currentZmanKey);
+                    AlarmScheduler.scheduleAlarm(this, config);
                 }
                 stopSelf();
             }
@@ -106,15 +113,13 @@ public class AlarmService extends Service {
     private void startLoudAudio(AlarmStorage.AlarmConfig config) {
         stopAudioAndCleanup();
 
-        int pct = Math.max(10, Math.min(100, config.volumePercent));
         AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         if (audioManager != null) {
             int maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM);
+            int pct = Math.max(10, Math.min(100, config.volumePercent));
             int targetVol = Math.max(1, (int) Math.round(maxVol * (pct / 100.0)));
             audioManager.setStreamVolume(AudioManager.STREAM_ALARM, targetVol, 0);
         }
-
-        float playerScalar = pct / 100.0f;
 
         Uri soundUri = null;
         if (config.audioUri != null && !config.audioUri.isEmpty()) {
@@ -131,7 +136,6 @@ public class AlarmService extends Service {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build());
             mediaPlayer.setDataSource(this, soundUri);
-            mediaPlayer.setVolume(playerScalar, playerScalar);
             mediaPlayer.setLooping(true);
             mediaPlayer.prepare();
             mediaPlayer.start();
@@ -143,7 +147,6 @@ public class AlarmService extends Service {
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build());
                 mediaPlayer.setDataSource(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));
-                mediaPlayer.setVolume(playerScalar, playerScalar);
                 mediaPlayer.setLooping(true);
                 mediaPlayer.prepare();
                 mediaPlayer.start();
@@ -175,7 +178,7 @@ public class AlarmService extends Service {
         }
     }
 
-    private Notification buildNotification(String zmanKey, int attempt, int maxRepeats) {
+    private Notification buildNotification(String displayTitle, int attempt, int maxRepeats) {
         Intent dismissIntent = new Intent(this, AlarmService.class).setAction(ACTION_DISMISS);
         PendingIntent dismissPi = PendingIntent.getService(this, 1, dismissIntent, PendingIntent.FLAG_IMMUTABLE);
 
@@ -183,7 +186,7 @@ public class AlarmService extends Service {
         PendingIntent snoozePi = PendingIntent.getService(this, 2, snoozeIntent, PendingIntent.FLAG_IMMUTABLE);
 
         Intent fullScreenIntent = new Intent(this, AlarmRingActivity.class);
-        fullScreenIntent.putExtra("zmanKey", zmanKey);
+        fullScreenIntent.putExtra("zmanKey", displayTitle);
         fullScreenIntent.putExtra("attemptNumber", attempt);
         fullScreenIntent.putExtra("maxRepeats", maxRepeats);
         PendingIntent fullScreenPi = PendingIntent.getActivity(this, 3, fullScreenIntent,
@@ -194,7 +197,7 @@ public class AlarmService extends Service {
                 : new Notification.Builder(this);
 
         return builder
-                .setContentTitle("Zmanim Alarm: " + zmanKey)
+                .setContentTitle("Zmanim Alarm: " + displayTitle)
                 .setContentText("Ring " + attempt + " of " + maxRepeats)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setFullScreenIntent(fullScreenPi, true)

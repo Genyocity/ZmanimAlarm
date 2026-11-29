@@ -8,6 +8,7 @@ import android.os.Build;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Map;
 
 public class AlarmScheduler {
@@ -26,13 +27,15 @@ public class AlarmScheduler {
 
     public static void rescheduleAll(Context context) {
         for (String key : ALL_ZMAN_KEYS) {
-            scheduleNextForZman(context, key);
+            List<AlarmStorage.AlarmConfig> alarms = AlarmStorage.getAlarmsForZman(context, key);
+            for (AlarmStorage.AlarmConfig cfg : alarms) {
+                scheduleAlarm(context, cfg);
+            }
         }
     }
 
-    public static ZonedDateTime getNextTriggerTime(Context context, String zmanKey) {
-        AlarmStorage.AlarmConfig config = AlarmStorage.getAlarmConfig(context, zmanKey);
-        if (!config.enabled || config.activeDays.isEmpty()) {
+    public static ZonedDateTime getNextTriggerTime(Context context, AlarmStorage.AlarmConfig config) {
+        if (config == null || !config.enabled || config.activeDays.isEmpty()) {
             return null;
         }
 
@@ -44,7 +47,7 @@ public class AlarmScheduler {
 
         for (int offsetDays = 0; offsetDays <= 14; offsetDays++) {
             LocalDate candidateDate = today.plusDays(offsetDays);
-            int dayOfWeek = candidateDate.getDayOfWeek().getValue(); // 1 (Mon) .. 7 (Sun)
+            int dayOfWeek = candidateDate.getDayOfWeek().getValue();
 
             if (!config.activeDays.contains(dayOfWeek)) {
                 continue;
@@ -52,7 +55,7 @@ public class AlarmScheduler {
 
             ZmanimCalculator.DailyZmanim zmanim = ZmanimCalculator.calculate(candidateDate, lat, lon, zoneId);
             Map<String, ZonedDateTime> map = zmanim.asOrderedMap();
-            ZonedDateTime targetZman = map.get(zmanKey);
+            ZonedDateTime targetZman = map.get(config.zmanKey);
 
             if (targetZman != null) {
                 ZonedDateTime triggerTime = targetZman.minusMinutes(config.minutesBefore);
@@ -64,30 +67,37 @@ public class AlarmScheduler {
         return null;
     }
 
-    public static ZonedDateTime scheduleNextForZman(Context context, String zmanKey) {
-        cancelAlarm(context, zmanKey);
-        ZonedDateTime triggerTime = getNextTriggerTime(context, zmanKey);
+    public static ZonedDateTime scheduleAlarm(Context context, AlarmStorage.AlarmConfig config) {
+        if (config == null) return null;
+        cancelAlarm(context, config.zmanKey, config.alarmId);
+
+        ZonedDateTime triggerTime = getNextTriggerTime(context, config);
         if (triggerTime != null) {
-            setExactAlarm(context, zmanKey, triggerTime.toInstant().toEpochMilli(), 1);
+            setExactAlarm(context, config.zmanKey, config.alarmId, triggerTime.toInstant().toEpochMilli(), 1);
         }
         return triggerTime;
     }
 
-    public static void scheduleSnoozeOrRepeat(Context context, String zmanKey, int nextAttemptNumber, int delayMinutes) {
+    public static void scheduleSnoozeOrRepeat(Context context, String zmanKey, String alarmId, int nextAttemptNumber, int delayMinutes) {
         long triggerMillis = System.currentTimeMillis() + (delayMinutes * 60_000L);
-        setExactAlarm(context, zmanKey, triggerMillis, nextAttemptNumber);
+        setExactAlarm(context, zmanKey, alarmId, triggerMillis, nextAttemptNumber);
     }
 
-    private static void setExactAlarm(Context context, String zmanKey, long triggerAtMillis, int attemptNumber) {
+    private static int buildRequestCode(String zmanKey, String alarmId) {
+        return Math.abs((zmanKey + "::" + alarmId).hashCode());
+    }
+
+    private static void setExactAlarm(Context context, String zmanKey, String alarmId, long triggerAtMillis, int attemptNumber) {
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (alarmManager == null) return;
 
         Intent intent = new Intent(context, AlarmReceiver.class);
         intent.setAction("com.zmanim.alarm.TRIGGER_ALARM");
         intent.putExtra("zmanKey", zmanKey);
+        intent.putExtra("alarmId", alarmId);
         intent.putExtra("attemptNumber", attemptNumber);
 
-        int requestCode = Math.abs(zmanKey.hashCode());
+        int requestCode = buildRequestCode(zmanKey, alarmId);
         PendingIntent pendingIntent = PendingIntent.getBroadcast(
                 context,
                 requestCode,
@@ -103,13 +113,13 @@ public class AlarmScheduler {
         }
     }
 
-    public static void cancelAlarm(Context context, String zmanKey) {
+    public static void cancelAlarm(Context context, String zmanKey, String alarmId) {
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (alarmManager == null) return;
 
         Intent intent = new Intent(context, AlarmReceiver.class);
         intent.setAction("com.zmanim.alarm.TRIGGER_ALARM");
-        int requestCode = Math.abs(zmanKey.hashCode());
+        int requestCode = buildRequestCode(zmanKey, alarmId);
         PendingIntent pendingIntent = PendingIntent.getBroadcast(
                 context,
                 requestCode,
