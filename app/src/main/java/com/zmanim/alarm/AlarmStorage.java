@@ -15,12 +15,14 @@ public class AlarmStorage {
         public int minutesBefore;
         public Set<Integer> activeDays; // 1 = Monday ... 7 = Sunday (java.time.DayOfWeek)
         public String audioUri;         // Content URI for MP3/audio on device, or empty for default
-        public int blareSeconds;        // How long alarm rings each time (loud)
+        public int blareSeconds;        // How long alarm rings each time
         public int snoozeMinutes;       // Minutes between repeats/snoozes
         public int maxRepeats;          // Max number of times alarm can go off
+        public int volumePercent;       // Volume level 10 to 100 (default 95%)
 
         public AlarmConfig(String zmanKey, boolean enabled, int minutesBefore, Set<Integer> activeDays,
-                           String audioUri, int blareSeconds, int snoozeMinutes, int maxRepeats) {
+                           String audioUri, int blareSeconds, int snoozeMinutes, int maxRepeats,
+                           int volumePercent) {
             this.zmanKey = zmanKey;
             this.enabled = enabled;
             this.minutesBefore = minutesBefore;
@@ -29,6 +31,7 @@ public class AlarmStorage {
             this.blareSeconds = blareSeconds;
             this.snoozeMinutes = snoozeMinutes;
             this.maxRepeats = maxRepeats;
+            this.volumePercent = volumePercent;
         }
     }
 
@@ -44,7 +47,7 @@ public class AlarmStorage {
     }
 
     public static double getLatitude(Context context) {
-        return Double.parseDouble(getPrefs(context).getString("lat", "40.7128")); // Default NYC
+        return Double.parseDouble(getPrefs(context).getString("lat", "40.7128"));
     }
 
     public static double getLongitude(Context context) {
@@ -73,6 +76,7 @@ public class AlarmStorage {
                 .putInt(prefix + "blareSeconds", config.blareSeconds)
                 .putInt(prefix + "snoozeMinutes", config.snoozeMinutes)
                 .putInt(prefix + "maxRepeats", config.maxRepeats)
+                .putInt(prefix + "volumePercent", config.volumePercent)
                 .apply();
     }
 
@@ -86,6 +90,7 @@ public class AlarmStorage {
         int blareSeconds = prefs.getInt(prefix + "blareSeconds", 30);
         int snoozeMinutes = prefs.getInt(prefix + "snoozeMinutes", 5);
         int maxRepeats = prefs.getInt(prefix + "maxRepeats", 3);
+        int volumePercent = prefs.getInt(prefix + "volumePercent", 95);
 
         Set<String> defaultDays = new HashSet<>();
         for (int i = 1; i <= 7; i++) defaultDays.add(String.valueOf(i));
@@ -98,6 +103,7 @@ public class AlarmStorage {
             }
         }
 
-        return new AlarmConfig(zmanKey, enabled, minutesBefore, activeDays, audioUri, blareSeconds, snoozeMinutes, maxRepeats);
+        return new AlarmConfig(zmanKey, enabled, minutesBefore, activeDays, audioUri,
+                blareSeconds, snoozeMinutes, maxRepeats, volumePercent);
     }
 }

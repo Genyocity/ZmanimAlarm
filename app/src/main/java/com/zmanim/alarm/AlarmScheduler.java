@@ -30,10 +30,8 @@ public class AlarmScheduler {
         }
     }
 
-    public static ZonedDateTime scheduleNextForZman(Context context, String zmanKey) {
+    public static ZonedDateTime getNextTriggerTime(Context context, String zmanKey) {
         AlarmStorage.AlarmConfig config = AlarmStorage.getAlarmConfig(context, zmanKey);
-        cancelAlarm(context, zmanKey);
-
         if (!config.enabled || config.activeDays.isEmpty()) {
             return null;
         }
@@ -44,7 +42,6 @@ public class AlarmScheduler {
         ZonedDateTime now = ZonedDateTime.now(zoneId);
         LocalDate today = now.toLocalDate();
 
-        // Look up to 14 days ahead to find the next enabled day-of-week trigger in the future
         for (int offsetDays = 0; offsetDays <= 14; offsetDays++) {
             LocalDate candidateDate = today.plusDays(offsetDays);
             int dayOfWeek = candidateDate.getDayOfWeek().getValue(); // 1 (Mon) .. 7 (Sun)
@@ -60,12 +57,20 @@ public class AlarmScheduler {
             if (targetZman != null) {
                 ZonedDateTime triggerTime = targetZman.minusMinutes(config.minutesBefore);
                 if (triggerTime.isAfter(now.plusSeconds(2))) {
-                    setExactAlarm(context, zmanKey, triggerTime.toInstant().toEpochMilli(), 1);
                     return triggerTime;
                 }
             }
         }
         return null;
+    }
+
+    public static ZonedDateTime scheduleNextForZman(Context context, String zmanKey) {
+        cancelAlarm(context, zmanKey);
+        ZonedDateTime triggerTime = getNextTriggerTime(context, zmanKey);
+        if (triggerTime != null) {
+            setExactAlarm(context, zmanKey, triggerTime.toInstant().toEpochMilli(), 1);
+        }
+        return triggerTime;
     }
 
     public static void scheduleSnoozeOrRepeat(Context context, String zmanKey, int nextAttemptNumber, int delayMinutes) {

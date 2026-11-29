@@ -78,7 +78,6 @@ public class AlarmService extends Service {
         createNotificationChannel();
         startForeground(1001, buildNotification(currentZmanKey, currentAttempt, config.maxRepeats));
 
-        // Launch full-screen ring UI
         Intent ringUi = new Intent(this, AlarmRingActivity.class);
         ringUi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         ringUi.putExtra("zmanKey", currentZmanKey);
@@ -88,7 +87,6 @@ public class AlarmService extends Service {
 
         startLoudAudio(config);
 
-        // Stop blaring after configured seconds; if not dismissed and repeats remain, queue next repeat
         handler.removeCallbacksAndMessages(null);
         handler.postDelayed(() -> {
             if (!userInteracted) {
@@ -108,11 +106,15 @@ public class AlarmService extends Service {
     private void startLoudAudio(AlarmStorage.AlarmConfig config) {
         stopAudioAndCleanup();
 
+        int pct = Math.max(10, Math.min(100, config.volumePercent));
         AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         if (audioManager != null) {
             int maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM);
-            audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maxVol, 0);
+            int targetVol = Math.max(1, (int) Math.round(maxVol * (pct / 100.0)));
+            audioManager.setStreamVolume(AudioManager.STREAM_ALARM, targetVol, 0);
         }
+
+        float playerScalar = pct / 100.0f;
 
         Uri soundUri = null;
         if (config.audioUri != null && !config.audioUri.isEmpty()) {
@@ -129,11 +131,11 @@ public class AlarmService extends Service {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build());
             mediaPlayer.setDataSource(this, soundUri);
+            mediaPlayer.setVolume(playerScalar, playerScalar);
             mediaPlayer.setLooping(true);
             mediaPlayer.prepare();
             mediaPlayer.start();
         } catch (Exception e) {
-            // Fallback to built-in default alarm if custom MP3 was moved or deleted
             try {
                 mediaPlayer = new MediaPlayer();
                 mediaPlayer.setAudioAttributes(new AudioAttributes.Builder()
@@ -141,6 +143,7 @@ public class AlarmService extends Service {
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build());
                 mediaPlayer.setDataSource(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));
+                mediaPlayer.setVolume(playerScalar, playerScalar);
                 mediaPlayer.setLooping(true);
                 mediaPlayer.prepare();
                 mediaPlayer.start();
@@ -205,7 +208,7 @@ public class AlarmService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID, "Zmanim Alarms", NotificationManager.IMPORTANCE_HIGH);
-            channel.setSound(null, null); // AlarmService handles audio directly on STREAM_ALARM
+            channel.setSound(null, null);
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.createNotificationChannel(channel);
         }
