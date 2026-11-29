@@ -15,7 +15,6 @@ import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
@@ -51,7 +50,6 @@ public class MainActivity extends Activity {
 
     private String pendingAudioUri = "";
     private TextView pendingAudioLabel;
-    private LocationListener activeListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -77,7 +75,7 @@ public class MainActivity extends Activity {
             AlarmStorage.setAutoGpsEnabled(this, isChecked);
             refreshDisplay();
             if (isChecked) {
-                requestPermissionsAndFetchLocation(true, true);
+                requestPermissionsAndFetchLocation(true);
             }
         });
         root.addView(autoGpsSwitch);
@@ -91,7 +89,7 @@ public class MainActivity extends Activity {
         gpsBtn.setOnClickListener(v -> {
             AlarmStorage.setAutoGpsEnabled(this, true);
             autoGpsSwitch.setChecked(true);
-            requestPermissionsAndFetchLocation(true, true);
+            requestPermissionsAndFetchLocation(true);
         });
         locBtnRow.addView(gpsBtn);
 
@@ -158,23 +156,9 @@ public class MainActivity extends Activity {
         root.addView(zmanimListContainer);
 
         setContentView(scrollView);
-        requestPermissionsAndFetchLocation(AlarmStorage.isAutoGpsEnabled(this), false);
+        requestPermissionsAndFetchLocation(AlarmStorage.isAutoGpsEnabled(this));
         checkExactAlarmPermission();
         refreshDisplay();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (AlarmStorage.isAutoGpsEnabled(this)) {
-            fetchFreshLocation(false);
-        }
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        stopActiveLocationUpdates();
     }
 
     private void refreshDisplay() {
@@ -245,284 +229,303 @@ public class MainActivity extends Activity {
             TextView alarmSummary = new TextView(this);
             if (cfg.enabled) {
                 alarmSummary.setText("Alarm ON: " + cfg.minutesBefore + "m before | Blare "
-                + cfg.blareSeconds + "s | Snooze " + cfg.snoozeMinutes + "m (max " + cfg.maxRepeats + "x)");
-            alarmSummary.setTextColor(Color.parseColor("#0D47A1"));
+                        + cfg.blareSeconds + "s | Snooze " + cfg.snoozeMinutes + "m (max " + cfg.maxRepeats + "x)");
+                alarmSummary.setTextColor(Color.parseColor("#0D47A1"));
             } else {
-            alarmSummary.setText("Alarm OFF");
-            alarmSummary.setTextColor(Color.GRAY);
+                alarmSummary.setText("Alarm OFF");
+                alarmSummary.setTextColor(Color.GRAY);
             }
             alarmSummary.setPadding(0, 6, 0, 10);
             card.addView(alarmSummary);
+
             Button configBtn = new Button(this);
             configBtn.setText("Configure Alarm");
             configBtn.setOnClickListener(v -> showAlarmConfigDialog(zmanKey));
             card.addView(configBtn);
+
             zmanimListContainer.addView(card);
-            }
-            }
-            private void showAlarmConfigDialog(String zmanKey) {
-            AlarmStorage.AlarmConfig cfg = AlarmStorage.getAlarmConfig(this, zmanKey);
-            pendingAudioUri = cfg.audioUri;
-            ScrollView scroll = new ScrollView(this);
-            LinearLayout layout = new LinearLayout(this);
-            layout.setOrientation(LinearLayout.VERTICAL);
-            layout.setPadding(36, 24, 36, 24);
-            scroll.addView(layout);
-            Switch enabledSwitch = new Switch(this);
-            enabledSwitch.setText("Enable Alarm");
-            enabledSwitch.setChecked(cfg.enabled);
-            layout.addView(enabledSwitch);
-            EditText minBeforeInput = addLabeledNumberInput(layout, "Minutes before Zman:", cfg.minutesBefore);
-            EditText blareSecInput = addLabeledNumberInput(layout, "Blare duration (seconds):", cfg.blareSeconds);
-            EditText snoozeMinInput = addLabeledNumberInput(layout, "Minutes between rings/snooze:", cfg.snoozeMinutes);
-            EditText maxRepeatsInput = addLabeledNumberInput(layout, "Max number of times it goes off:", cfg.maxRepeats);
-            TextView daysLabel = new TextView(this);
-            daysLabel.setText("Days of the Week:");
-            daysLabel.setPadding(0, 16, 0, 8);
-            layout.addView(daysLabel);
-            String[] dayNames = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-            CheckBox[] dayBoxes = new CheckBox;
-            LinearLayout daysRow = new LinearLayout(this);
-            daysRow.setOrientation(LinearLayout.VERTICAL);
-            for (int i = 0; i < 7; i++) {
+        }
+    }
+
+    private void showAlarmConfigDialog(String zmanKey) {
+        AlarmStorage.AlarmConfig cfg = AlarmStorage.getAlarmConfig(this, zmanKey);
+        pendingAudioUri = cfg.audioUri;
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(36, 24, 36, 24);
+        scroll.addView(layout);
+
+        Switch enabledSwitch = new Switch(this);
+        enabledSwitch.setText("Enable Alarm");
+        enabledSwitch.setChecked(cfg.enabled);
+        layout.addView(enabledSwitch);
+
+        EditText minBeforeInput = addLabeledNumberInput(layout, "Minutes before Zman:", cfg.minutesBefore);
+        EditText blareSecInput = addLabeledNumberInput(layout, "Blare duration (seconds):", cfg.blareSeconds);
+        EditText snoozeMinInput = addLabeledNumberInput(layout, "Minutes between rings/snooze:", cfg.snoozeMinutes);
+        EditText maxRepeatsInput = addLabeledNumberInput(layout, "Max number of times it goes off:", cfg.maxRepeats);
+
+        TextView daysLabel = new TextView(this);
+        daysLabel.setText("Days of the Week:");
+        daysLabel.setPadding(0, 16, 0, 8);
+        layout.addView(daysLabel);
+
+        String[] dayNames = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+        CheckBox[] dayBoxes = new CheckBox[7];
+        LinearLayout daysRow = new LinearLayout(this);
+        daysRow.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < 7; i++) {
             CheckBox cb = new CheckBox(this);
             cb.setText(dayNames[i]);
             cb.setChecked(cfg.activeDays.contains(i + 1));
             dayBoxes[i] = cb;
             daysRow.addView(cb);
-            }
-            layout.addView(daysRow);
-            pendingAudioLabel = new TextView(this);
-            pendingAudioLabel.setText(pendingAudioUri.isEmpty() ? "Sound: Default System Alarm" : "Sound: Custom Audio Selected");
-            pendingAudioLabel.setPadding(0, 16, 0, 8);
-            layout.addView(pendingAudioLabel);
-            Button pickMp3Btn = new Button(this);
-            pickMp3Btn.setText("Choose MP3 / Audio File from Phone");
-            pickMp3Btn.setOnClickListener(v -> {
+        }
+        layout.addView(daysRow);
+
+        pendingAudioLabel = new TextView(this);
+        pendingAudioLabel.setText(pendingAudioUri.isEmpty() ? "Sound: Default System Alarm" : "Sound: Custom Audio Selected");
+        pendingAudioLabel.setPadding(0, 16, 0, 8);
+        layout.addView(pendingAudioLabel);
+
+        Button pickMp3Btn = new Button(this);
+        pickMp3Btn.setText("Choose MP3 / Audio File from Phone");
+        pickMp3Btn.setOnClickListener(v -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.setType("audio/*");
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             startActivityForResult(intent, REQ_PICK_AUDIO);
-            });
-            layout.addView(pickMp3Btn);
-            new AlertDialog.Builder(this)
-            .setTitle("Alarm: " + zmanKey)
-            .setView(scroll)
-            .setPositiveButton("Save", (dialog, which) -> {
-            Set selectedDays = new HashSet<>();
-            for (int i = 0; i < 7; i++) {
-            if (dayBoxes[i].isChecked()) selectedDays.add(i + 1);
-            }
-            AlarmStorage.AlarmConfig updated = new AlarmStorage.AlarmConfig(
-            zmanKey,
-            enabledSwitch.isChecked(),
-            parseIntSafe(minBeforeInput.getText().toString(), 15),
-            selectedDays,
-            pendingAudioUri,
-            Math.max(5, parseIntSafe(blareSecInput.getText().toString(), 30)),
-            Math.max(1, parseIntSafe(snoozeMinInput.getText().toString(), 5)),
-            Math.max(1, parseIntSafe(maxRepeatsInput.getText().toString(), 3))
-            );
-            AlarmStorage.saveAlarmConfig(this, updated);
-            ZonedDateTime nextTrigger = AlarmScheduler.scheduleNextForZman(this, zmanKey);
-            if (updated.enabled && nextTrigger != null) {
-            Toast.makeText(this, "Next alarm: " + nextTrigger.format(DateTimeFormatter.ofPattern("EEE MMM d, hh:mm a")), Toast.LENGTH_LONG).show();
-            }
-            refreshDisplay();
-            })
-            .setNegativeButton("Cancel", null)
-            .show();
-            }
-            private EditText addLabeledNumberInput(LinearLayout parent, String label, int defaultVal) {
-            TextView tv = new TextView(this);
-            tv.setText(label);
-            tv.setPadding(0, 12, 0, 4);
-            parent.addView(tv);
-            EditText et = new EditText(this);
-            et.setInputType(InputType.TYPE_CLASS_NUMBER);
-            et.setText(String.valueOf(defaultVal));
-            parent.addView(et);
-            return et;
-            }
-            private int parseIntSafe(String s, int fallback) {
-            try {
+        });
+        layout.addView(pickMp3Btn);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Alarm: " + zmanKey)
+                .setView(scroll)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    Set<Integer> selectedDays = new HashSet<>();
+                    for (int i = 0; i < 7; i++) {
+                        if (dayBoxes[i].isChecked()) selectedDays.add(i + 1);
+                    }
+                    AlarmStorage.AlarmConfig updated = new AlarmStorage.AlarmConfig(
+                            zmanKey,
+                            enabledSwitch.isChecked(),
+                            parseIntSafe(minBeforeInput.getText().toString(), 15),
+                            selectedDays,
+                            pendingAudioUri,
+                            Math.max(5, parseIntSafe(blareSecInput.getText().toString(), 30)),
+                            Math.max(1, parseIntSafe(snoozeMinInput.getText().toString(), 5)),
+                            Math.max(1, parseIntSafe(maxRepeatsInput.getText().toString(), 3))
+                    );
+                    AlarmStorage.saveAlarmConfig(this, updated);
+                    ZonedDateTime nextTrigger = AlarmScheduler.scheduleNextForZman(this, zmanKey);
+                    if (updated.enabled && nextTrigger != null) {
+                        Toast.makeText(this, "Next alarm: " + nextTrigger.format(DateTimeFormatter.ofPattern("EEE MMM d, hh:mm a")), Toast.LENGTH_LONG).show();
+                    }
+                    refreshDisplay();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private EditText addLabeledNumberInput(LinearLayout parent, String label, int defaultVal) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setPadding(0, 12, 0, 4);
+        parent.addView(tv);
+
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER);
+        et.setText(String.valueOf(defaultVal));
+        parent.addView(et);
+        return et;
+    }
+
+    private int parseIntSafe(String s, int fallback) {
+        try {
             return Integer.parseInt(s.trim());
-            } catch (Exception e) {
+        } catch (Exception e) {
             return fallback;
-            }
-            }
-            @Override
-            protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-            super.onActivityResult(requestCode, resultCode, data);
-            if (requestCode == REQ_PICK_AUDIO && resultCode == RESULT_OK && data != null && data.getData() != null) {
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_AUDIO && resultCode == RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             try {
-            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } catch (Exception ignored) {
             }
             pendingAudioUri = uri.toString();
             if (pendingAudioLabel != null) {
-            pendingAudioLabel.setText("Sound: " + uri.getLastPathSegment());
+                pendingAudioLabel.setText("Sound: " + uri.getLastPathSegment());
             }
+        }
+    }
+
+    private void showDatePicker() {
+        DatePickerDialog dlg = new DatePickerDialog(
+                this,
+                (view, year, month, dayOfMonth) -> {
+                    selectedDate = LocalDate.of(year, month + 1, dayOfMonth);
+                    refreshDisplay();
+                },
+                selectedDate.getYear(),
+                selectedDate.getMonthValue() - 1,
+                selectedDate.getDayOfMonth()
+        );
+        dlg.show();
+    }
+
+    private void showManualLocationDialog() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(36, 24, 36, 24);
+
+        EditText latInput = new EditText(this);
+        latInput.setHint("Latitude (e.g. 40.7128)");
+        latInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        latInput.setText(String.valueOf(AlarmStorage.getLatitude(this)));
+        layout.addView(latInput);
+
+        EditText lonInput = new EditText(this);
+        lonInput.setHint("Longitude (e.g. -74.0060)");
+        lonInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        lonInput.setText(String.valueOf(AlarmStorage.getLongitude(this)));
+        layout.addView(lonInput);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Set Custom / Travel Location")
+                .setView(layout)
+                .setPositiveButton("Save & Lock Location", (d, w) -> {
+                    try {
+                        double lat = Double.parseDouble(latInput.getText().toString());
+                        double lon = Double.parseDouble(lonInput.getText().toString());
+                        AlarmStorage.setAutoGpsEnabled(this, false);
+                        autoGpsSwitch.setChecked(false);
+                        AlarmStorage.saveLocation(this, lat, lon);
+                        AlarmScheduler.rescheduleAll(this);
+                        refreshDisplay();
+                    } catch (Exception e) {
+                        Toast.makeText(this, "Invalid numbers", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void requestPermissionsAndFetchLocation(boolean shouldFetchGps) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.POST_NOTIFICATIONS
+            }, REQ_PERMISSIONS);
+        } else {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+            }, REQ_PERMISSIONS);
+        }
+        if (shouldFetchGps) {
+            fetchFreshLocation();
+        }
+    }
+
+    private void fetchFreshLocation() {
+        if (!AlarmStorage.isAutoGpsEnabled(this)) return;
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) return;
+
+        Toast.makeText(this, "Fetching current location...", Toast.LENGTH_SHORT).show();
+
+        Location gpsCached = null;
+        Location netCached = null;
+        try {
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                gpsCached = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
             }
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                netCached = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
             }
-            private void showDatePicker() {
-            DatePickerDialog dlg = new DatePickerDialog(
-            this,
-            (view, year, month, dayOfMonth) -> {
-            selectedDate = LocalDate.of(year, month + 1, dayOfMonth);
-            refreshDisplay();
-            },
-            selectedDate.getYear(),
-            selectedDate.getMonthValue() - 1,
-            selectedDate.getDayOfMonth()
-            );
-            dlg.show();
-            }
-            private void showManualLocationDialog() {
-            LinearLayout layout = new LinearLayout(this);
-            layout.setOrientation(LinearLayout.VERTICAL);
-            layout.setPadding(36, 24, 36, 24);
-            EditText latInput = new EditText(this);
-            latInput.setHint("Latitude (e.g. 40.7128)");
-            latInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
-            latInput.setText(String.valueOf(AlarmStorage.getLatitude(this)));
-            layout.addView(latInput);
-            EditText lonInput = new EditText(this);
-            lonInput.setHint("Longitude (e.g. -74.0060)");
-            lonInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
-            lonInput.setText(String.valueOf(AlarmStorage.getLongitude(this)));
-            layout.addView(lonInput);
-            new AlertDialog.Builder(this)
-            .setTitle("Set Custom / Travel Location")
-            .setView(layout)
-            .setPositiveButton("Save & Lock Location", (d, w) -> {
-            try {
-            double lat = Double.parseDouble(latInput.getText().toString());
-            double lon = Double.parseDouble(lonInput.getText().toString());
-            stopActiveLocationUpdates();
-            AlarmStorage.setAutoGpsEnabled(this, false);
-            autoGpsSwitch.setChecked(false);
-            AlarmStorage.saveLocation(this, lat, lon);
+        } catch (Exception ignored) {
+        }
+
+        Location newestCached = gpsCached;
+        if (netCached != null && (newestCached == null || netCached.getTime() > newestCached.getTime())) {
+            newestCached = netCached;
+        }
+        if (newestCached != null) {
+            AlarmStorage.saveLocation(this, newestCached.getLatitude(), newestCached.getLongitude());
             AlarmScheduler.rescheduleAll(this);
             refreshDisplay();
-            } catch (Exception e) {
-            Toast.makeText(this, "Invalid numbers", Toast.LENGTH_SHORT).show();
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            String[] providers = {LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER};
+            for (String provider : providers) {
+                try {
+                    if (lm.isProviderEnabled(provider)) {
+                        lm.getCurrentLocation(provider, null, getMainExecutor(), freshLoc -> {
+                            if (freshLoc != null && AlarmStorage.isAutoGpsEnabled(this)) {
+                                AlarmStorage.saveLocation(this, freshLoc.getLatitude(), freshLoc.getLongitude());
+                                AlarmScheduler.rescheduleAll(this);
+                                refreshDisplay();
+                                Toast.makeText(this, "Location updated (" + provider + ")", Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                    }
+                } catch (Exception ignored) {
+                }
             }
-            })
-            .setNegativeButton("Cancel", null)
-            .show();
-            }
-            private void requestPermissionsAndFetchLocation(boolean shouldFetchGps, boolean userTriggered) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            requestPermissions(new String[]{
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS
-            }, REQ_PERMISSIONS);
-            } else {
-            requestPermissions(new String[]{
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-            }, REQ_PERMISSIONS);
-            }
-            if (shouldFetchGps) {
-            fetchFreshLocation(userTriggered);
-            }
-            }
-            private void fetchFreshLocation(boolean userTriggered) {
-            if (!AlarmStorage.isAutoGpsEnabled(this)) return;
-            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
-            && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            if (userTriggered) {
-            Toast.makeText(this, "Location permission not granted", Toast.LENGTH_SHORT).show();
-            }
-            return;
-            }
-            LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-            if (lm == null) return;
-            boolean gpsEnabled = lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
-            boolean netEnabled = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
-            if (!gpsEnabled && !netEnabled) {
-            if (userTriggered) {
-            Toast.makeText(this, "Turn on Location Services in phone settings", Toast.LENGTH_LONG).show();
-            }
-            return;
-            }
-            if (userTriggered) {
-            Toast.makeText(this, "Updating location...", Toast.LENGTH_SHORT).show();
-            }
-            // Pick the newer of cached GPS vs cached Network location immediately
-            Location bestCached = null;
-            Location gpsCached = gpsEnabled ? lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) : null;
-            Location netCached = netEnabled ? lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) : null;
-            if (gpsCached != null && netCached != null) {
-            bestCached = gpsCached.getTime() >= netCached.getTime() ? gpsCached : netCached;
-            } else {
-            bestCached = gpsCached != null ? gpsCached : netCached;
-            }
-            if (bestCached != null) {
-            applyNewLocation(bestCached, false);
-            }
-            // Request active updates from BOTH Network (fast indoors) and GPS (accurate outdoors)
-            stopActiveLocationUpdates();
-            activeListener = new LocationListener() {
-            @Override
-            public void onLocationChanged(Location freshLoc) {
-            if (freshLoc != null && AlarmStorage.isAutoGpsEnabled(MainActivity.this)) {
-            applyNewLocation(freshLoc, userTriggered);
-            stopActiveLocationUpdates();
-            }
-            }
-            @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
-            @Override public void onProviderEnabled(String provider) {}
-            @Override public void onProviderDisabled(String provider) {}
-            };
+        } else {
             try {
-            if (netEnabled) {
-            lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 0L, 0f, activeListener, Looper.getMainLooper());
-            }
-            if (gpsEnabled) {
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0L, 0f, activeListener, Looper.getMainLooper());
-            }
+                LocationListener singleListener = new LocationListener() {
+                    @Override
+                    public void onLocationChanged(Location freshLoc) {
+                        if (freshLoc != null && AlarmStorage.isAutoGpsEnabled(MainActivity.this)) {
+                            AlarmStorage.saveLocation(MainActivity.this, freshLoc.getLatitude(), freshLoc.getLongitude());
+                            AlarmScheduler.rescheduleAll(MainActivity.this);
+                            refreshDisplay();
+                            Toast.makeText(MainActivity.this, "Location updated", Toast.LENGTH_SHORT).show();
+                        }
+                        lm.removeUpdates(this);
+                    }
+                };
+                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                    lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 0, 0, singleListener);
+                }
+                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 0, singleListener);
+                }
             } catch (Exception ignored) {
             }
-            }
-            private void applyNewLocation(Location loc, boolean showToast) {
-            AlarmStorage.saveLocation(this, loc.getLatitude(), loc.getLongitude());
-            AlarmScheduler.rescheduleAll(this);
-            refreshDisplay();
-            if (showToast) {
-            Toast.makeText(this, String.format("Location Updated (%.4f, %.4f)", loc.getLatitude(), loc.getLongitude()), Toast.LENGTH_SHORT).show();
-            }
-            }
-            private void stopActiveLocationUpdates() {
-            if (activeListener != null) {
-            LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-            if (lm != null) {
-            try {
-            lm.removeUpdates(activeListener);
-            } catch (Exception ignored) {
-            }
-            }
-            activeListener = null;
-            }
-            }
-            private void checkExactAlarmPermission() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        }
+    }
+
+    private void checkExactAlarmPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(Context.ALARM_SERVICE);
             if (am != null && !am.canScheduleExactAlarms()) {
-            Intent intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
-            startActivity(intent);
+                Intent intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+                startActivity(intent);
             }
-            }
-            }
-            @Override
-            public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-            if (AlarmStorage.isAutoGpsEnabled(this)) {
-            fetchFreshLocation(true);
-            }
-            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (AlarmStorage.isAutoGpsEnabled(this)) {
+            fetchFreshLocation();
+        }
+    }
 }
