@@ -51,6 +51,14 @@ public class AlarmStorage {
         return Double.parseDouble(getPrefs(context).getString("lon", "-74.0060"));
     }
 
+    public static void setAutoGpsEnabled(Context context, boolean enabled) {
+        getPrefs(context).edit().putBoolean("auto_gps", enabled).apply();
+    }
+
+    public static boolean isAutoGpsEnabled(Context context) {
+        return getPrefs(context).getBoolean("auto_gps", true);
+    }
+
     public static void saveAlarmConfig(Context context, AlarmConfig config) {
         Set<String> dayStrings = new HashSet<>();
         for (Integer d : config.activeDays) {
