@@ -39,9 +39,19 @@ jobs:
             --java app/build/gen \
             --auto-add-overlay
 
+          mkdir -p app/build/gen/java/lang/invoke
+          cat << 'EOF' > app/build/gen/java/lang/invoke/LambdaMetafactory.java
+          package java.lang.invoke;
+          public class LambdaMetafactory {
+              public static CallSite metafactory(MethodHandles.Lookup caller, String invokedName, MethodType invokedType, MethodType samMethodType, MethodHandle implMethod, MethodType instantiatedMethodType) throws Throwable { return null; }
+              public static CallSite altMetafactory(MethodHandles.Lookup caller, String invokedName, MethodType invokedType, Object... args) throws Throwable { return null; }
+          }
+          EOF
+
           find app/src/main/java app/build/gen -name "*.java" > sources.txt
           javac -source 8 -target 8 -bootclasspath "$PLATFORM" -d app/build/obj @sources.txt
 
+          rm -rf app/build/obj/java
           find app/build/obj -name "*.class" > classes.txt
           "$BUILD_TOOLS/d8" --release --lib "$PLATFORM" --output app/build/apk @classes.txt
 
