@@ -16,6 +16,7 @@
   * **Mincha Gedola (Proportional)** *(6.5 proportional hours after sunrise)*
   * **Mincha Gedola (Fixed)** *(Midday + 30 fixed minutes)*
   * **Sunset** (*Shkiah*)
+  * **Tzeit HaKochavim (8.5°)** *(Nightfall — sun 8.5° below the horizon)*
   * **Midnight** (*Chatzot HaLayla* — midpoint between sunset and the next day's sunrise)
 * **Look Ahead Forever + Clock Change Alerts:** Browse any date a full calendar year (or decades) ahead. Automatically detects Daylight Saving Time (DST) transitions and highlights the exact dates when clocks spring forward or fall back.
 
