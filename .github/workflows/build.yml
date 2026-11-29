@@ -15,27 +15,39 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
       - name: Build Debug APK
         run: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          export ANDROID_HOME=/usr/local/lib/android/sdk
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          PLATFORM="$ANDROID_HOME/platforms/android-34/android.jar"
+
           mkdir -p app/build/gen app/build/obj app/build/apk
-          aapt2 compile --dir app/src/main/res -o app/build/res.zip
-          aapt2 link -o app/build/unaligned.apk \
-            -I $ANDROID_HOME/platforms/android-34/android.jar \
+
+          "$BUILD_TOOLS/aapt2" compile --dir app/src/main/res -o app/build/res.zip
+          "$BUILD_TOOLS/aapt2" link -o app/build/unaligned.apk \
+            -I "$PLATFORM" \
             --manifest app/src/main/AndroidManifest.xml \
             -R app/build/res.zip \
             --java app/build/gen \
             --auto-add-overlay
+
           find app/src/main/java app/build/gen -name "*.java" > sources.txt
-          javac -source 17 -target 17 -bootclasspath $ANDROID_HOME/platforms/android-34/android.jar -d app/build/obj @sources.txt
-          d8 --release --lib $ANDROID_HOME/platforms/android-34/android.jar --output app/build/apk app/build/obj/com/zmanim/alarm/*.class
+          javac -source 17 -target 17 -bootclasspath "$PLATFORM" -d app/build/obj @sources.txt
+
+          find app/build/obj -name "*.class" > classes.txt
+          "$BUILD_TOOLS/d8" --release --lib "$PLATFORM" --output app/build/apk @classes.txt
+
           cp app/build/unaligned.apk app/build/aligned.apk
-          cd app/build/apk && zip -u ../aligned.apk classes.dex && cd ../../..
-          zipalign -f -p 4 app/build/aligned.apk app/build/ZmanimAlarm.apk
+          (cd app/build/apk && zip -u ../aligned.apk classes.dex)
+          "$BUILD_TOOLS/zipalign" -f -p 4 app/build/aligned.apk app/build/ZmanimAlarm.apk
+
           keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android app/build/ZmanimAlarm.apk
+          "$BUILD_TOOLS/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android app/build/ZmanimAlarm.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
