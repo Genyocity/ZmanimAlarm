@@ -26,6 +26,8 @@ jobs:
           BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
           PLATFORM="$ANDROID_HOME/platforms/android-34/android.jar"
 
+          sed -i 's|xmlns:android="[^"]*"|xmlns:android="http://android.com"|g' app/src/main/AndroidManifest.xml
+
           mkdir -p app/build/gen app/build/obj app/build/apk
 
           "$BUILD_TOOLS/aapt2" compile --dir app/src/main/res -o app/build/res.zip
