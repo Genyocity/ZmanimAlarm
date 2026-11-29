@@ -27,7 +27,7 @@ jobs:
           PLATFORM="$ANDROID_HOME/platforms/android-34/android.jar"
 
           NS="http://schemas.""android.com""/apk/res/android"
-          sed -i "s|xmlns:android=\"[^\"]*\"|xmlns:android=\"$NS\"|g" app/src/main/AndroidManifest.xml
+          find app/src/main -name "*.xml" -exec sed -i "s|xmlns:android=\"[^\"]*\"|xmlns:android=\"$NS\"|g" {} +
 
           mkdir -p app/build/gen app/build/obj app/build/apk
 
