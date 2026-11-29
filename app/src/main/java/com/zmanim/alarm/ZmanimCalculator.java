@@ -1,115 +1,142 @@
 package com.zmanim.alarm;
 
-import android.app.AlarmManager;
-import android.app.PendingIntent;
-import android.content.Context;
-import android.content.Intent;
-import android.os.Build;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
-public class AlarmScheduler {
+public class ZmanimCalculator {
 
-    public static final String[] ALL_ZMAN_KEYS = {
-            "Sunrise (Hanetz)",
-            "Kriat Shema (GRA)",
-            "Sof Zman Tefila (GRA)",
-            "Midday (Chatzot)",
-            "Mincha Gedola (6.5 Hrs)",
-            "Mincha Gedola (+30 Min)",
-            "Sunset (Shkiah)",
-            "Tzeit HaKochavim (8.5°)",
-            "Midnight (Chatzot Layla)"
-    };
+    private static final double ZENITH_OFFICIAL = 90.83333333333333; // Official sunrise/sunset (90° 50')
+    private static final double ZENITH_TZEIT_8_5 = 98.5;             // Tzeit HaKochavim (8.5° below horizon)
 
-    public static void rescheduleAll(Context context) {
-        for (String key : ALL_ZMAN_KEYS) {
-            scheduleNextForZman(context, key);
+    public static class DailyZmanim {
+        public final LocalDate date;
+        public final ZonedDateTime sunrise;
+        public final ZonedDateTime sunset;
+        public final ZonedDateTime tzeit;
+        public final ZonedDateTime shemaGra;
+        public final ZonedDateTime tefilaGra;
+        public final ZonedDateTime midday;
+        public final ZonedDateTime minchaGedolaProportional;
+        public final ZonedDateTime minchaGedolaFixed30;
+        public final ZonedDateTime midnight;
+        public final boolean isDst;
+
+        public DailyZmanim(LocalDate date, ZonedDateTime sunrise, ZonedDateTime sunset, ZonedDateTime tzeit,
+                           ZonedDateTime shemaGra, ZonedDateTime tefilaGra, ZonedDateTime midday,
+                           ZonedDateTime minchaGedolaProportional, ZonedDateTime minchaGedolaFixed30,
+                           ZonedDateTime midnight, boolean isDst) {
+            this.date = date;
+            this.sunrise = sunrise;
+            this.sunset = sunset;
+            this.tzeit = tzeit;
+            this.shemaGra = shemaGra;
+            this.tefilaGra = tefilaGra;
+            this.midday = midday;
+            this.minchaGedolaProportional = minchaGedolaProportional;
+            this.minchaGedolaFixed30 = minchaGedolaFixed30;
+            this.midnight = midnight;
+            this.isDst = isDst;
+        }
+
+        public Map<String, ZonedDateTime> asOrderedMap() {
+            Map<String, ZonedDateTime> map = new LinkedHashMap<>();
+            map.put("Sunrise (Hanetz)", sunrise);
+            map.put("Kriat Shema (GRA)", shemaGra);
+            map.put("Sof Zman Tefila (GRA)", tefilaGra);
+            map.put("Midday (Chatzot)", midday);
+            map.put("Mincha Gedola (6.5 Hrs)", minchaGedolaProportional);
+            map.put("Mincha Gedola (+30 Min)", minchaGedolaFixed30);
+            map.put("Sunset (Shkiah)", sunset);
+            map.put("Tzeit HaKochavim (8.5°)", tzeit);
+            map.put("Midnight (Chatzot Layla)", midnight);
+            return map;
         }
     }
 
-    public static ZonedDateTime scheduleNextForZman(Context context, String zmanKey) {
-        AlarmStorage.AlarmConfig config = AlarmStorage.getAlarmConfig(context, zmanKey);
-        cancelAlarm(context, zmanKey);
+    public static DailyZmanim calculate(LocalDate date, double latitude, double longitude, ZoneId zoneId) {
+        ZonedDateTime sunrise = calculateSolarEvent(date, latitude, longitude, zoneId, true, ZENITH_OFFICIAL);
+        ZonedDateTime sunset = calculateSolarEvent(date, latitude, longitude, zoneId, false, ZENITH_OFFICIAL);
+        ZonedDateTime tzeit = calculateSolarEvent(date, latitude, longitude, zoneId, false, ZENITH_TZEIT_8_5);
 
-        if (!config.enabled || config.activeDays.isEmpty()) {
-            return null;
-        }
+        long dayLengthMillis = sunset.toInstant().toEpochMilli() - sunrise.toInstant().toEpochMilli();
+        double shaahZmanisMillis = dayLengthMillis / 12.0;
 
-        double lat = AlarmStorage.getLatitude(context);
-        double lon = AlarmStorage.getLongitude(context);
-        ZoneId zoneId = ZoneId.systemDefault();
-        ZonedDateTime now = ZonedDateTime.now(zoneId);
-        LocalDate today = now.toLocalDate();
+        ZonedDateTime shemaGra = sunrise.plusNanos((long) (shaahZmanisMillis * 3.0 * 1_000_000));
+        ZonedDateTime tefilaGra = sunrise.plusNanos((long) (shaahZmanisMillis * 4.0 * 1_000_000));
+        ZonedDateTime midday = sunrise.plusNanos((long) (shaahZmanisMillis * 6.0 * 1_000_000));
+        ZonedDateTime minchaProp = sunrise.plusNanos((long) (shaahZmanisMillis * 6.5 * 1_000_000));
+        ZonedDateTime minchaFixed = midday.plusMinutes(30);
 
-        for (int offsetDays = 0; offsetDays <= 14; offsetDays++) {
-            LocalDate candidateDate = today.plusDays(offsetDays);
-            int dayOfWeek = candidateDate.getDayOfWeek().getValue();
+        ZonedDateTime nextSunrise = calculateSolarEvent(date.plusDays(1), latitude, longitude, zoneId, true, ZENITH_OFFICIAL);
+        long nightLengthMillis = nextSunrise.toInstant().toEpochMilli() - sunset.toInstant().toEpochMilli();
+        ZonedDateTime midnight = sunset.plusNanos((nightLengthMillis / 2) * 1_000_000);
 
-            if (!config.activeDays.contains(dayOfWeek)) {
-                continue;
-            }
+        boolean isDst = zoneId.getRules().isDaylightSavings(midday.toInstant());
 
-            ZmanimCalculator.DailyZmanim zmanim = ZmanimCalculator.calculate(candidateDate, lat, lon, zoneId);
-            Map<String, ZonedDateTime> map = zmanim.asOrderedMap();
-            ZonedDateTime targetZman = map.get(zmanKey);
-
-            if (targetZman != null) {
-                ZonedDateTime triggerTime = targetZman.minusMinutes(config.minutesBefore);
-                if (triggerTime.isAfter(now.plusSeconds(2))) {
-                    setExactAlarm(context, zmanKey, triggerTime.toInstant().toEpochMilli(), 1);
-                    return triggerTime;
-                }
-            }
-        }
-        return null;
+        return new DailyZmanim(date, sunrise, sunset, tzeit, shemaGra, tefilaGra, midday, minchaProp, minchaFixed, midnight, isDst);
     }
 
-    public static void scheduleSnoozeOrRepeat(Context context, String zmanKey, int nextAttemptNumber, int delayMinutes) {
-        long triggerMillis = System.currentTimeMillis() + (delayMinutes * 60_000L);
-        setExactAlarm(context, zmanKey, triggerMillis, nextAttemptNumber);
-    }
+    private static ZonedDateTime calculateSolarEvent(LocalDate date, double lat, double lon, ZoneId zoneId, boolean isSunrise, double zenith) {
+        int dayOfYear = date.getDayOfYear();
+        double lngHour = lon / 15.0;
+        double t = isSunrise ? dayOfYear + ((6.0 - lngHour) / 24.0) : dayOfYear + ((18.0 - lngHour) / 24.0);
 
-    private static void setExactAlarm(Context context, String zmanKey, long triggerAtMillis, int attemptNumber) {
-        AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (alarmManager == null) return;
+        double m = (0.9856 * t) - 3.289;
+        double l = m + (1.916 * Math.sin(Math.toRadians(m))) + (0.020 * Math.sin(Math.toRadians(2 * m))) + 282.634;
+        l = normalizeDegrees(l);
 
-        Intent intent = new Intent(context, AlarmReceiver.class);
-        intent.setAction("com.zmanim.alarm.TRIGGER_ALARM");
-        intent.putExtra("zmanKey", zmanKey);
-        intent.putExtra("attemptNumber", attemptNumber);
+        double ra = Math.toDegrees(Math.atan(0.91764 * Math.tan(Math.toRadians(l))));
+        ra = normalizeDegrees(ra);
 
-        int requestCode = Math.abs(zmanKey.hashCode());
-        PendingIntent pendingIntent = PendingIntent.getBroadcast(
-                context,
-                requestCode,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
+        double lQuadrant = (Math.floor(l / 90.0)) * 90.0;
+        double raQuadrant = (Math.floor(ra / 90.0)) * 90.0;
+        ra = (ra + (lQuadrant - raQuadrant)) / 15.0;
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent);
-        } else {
-            AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(triggerAtMillis, pendingIntent);
-            alarmManager.setAlarmClock(info, pendingIntent);
+        double sinDec = 0.39782 * Math.sin(Math.toRadians(l));
+        double cosDec = Math.cos(Math.asin(sinDec));
+
+        double cosH = (Math.cos(Math.toRadians(zenith)) - (sinDec * Math.sin(Math.toRadians(lat))))
+                / (cosDec * Math.cos(Math.toRadians(lat)));
+
+        if (cosH > 1.0) cosH = 1.0;
+        if (cosH < -1.0) cosH = -1.0;
+
+        double h = isSunrise ? 360.0 - Math.toDegrees(Math.acos(cosH)) : Math.toDegrees(Math.acos(cosH));
+        h = h / 15.0;
+
+        double localMeanTime = h + ra - (0.06571 * t) - 6.622;
+        double ut = normalizeHours(localMeanTime - lngHour);
+
+        int hours = (int) ut;
+        double remMinutes = (ut - hours) * 60.0;
+        int minutes = (int) remMinutes;
+        int seconds = (int) ((remMinutes - minutes) * 60.0);
+
+        ZonedDateTime utcDateTime = ZonedDateTime.of(date, LocalTime.of(hours, minutes, seconds), ZoneId.of("UTC"));
+        if (!isSunrise && ut < 12.0 && lon < 0) {
+            utcDateTime = utcDateTime.plusDays(1);
+        } else if (isSunrise && ut > 12.0 && lon > 0) {
+            utcDateTime = utcDateTime.minusDays(1);
         }
+        return utcDateTime.withZoneSameInstant(zoneId);
     }
 
-    public static void cancelAlarm(Context context, String zmanKey) {
-        AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (alarmManager == null) return;
+    private static double normalizeDegrees(double deg) {
+        deg %= 360.0;
+        return deg < 0 ? deg + 360.0 : deg;
+    }
 
-        Intent intent = new Intent(context, AlarmReceiver.class);
-        intent.setAction("com.zmanim.alarm.TRIGGER_ALARM");
-        int requestCode = Math.abs(zmanKey.hashCode());
-        PendingIntent pendingIntent = PendingIntent.getBroadcast(
-                context,
-                requestCode,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
-        alarmManager.cancel(pendingIntent);
+    private static double normalizeHours(double hrs) {
+        hrs %= 24.0;
+        return hrs < 0 ? hrs + 24.0 : hrs;
+    }
+
+    public static String formatTime(ZonedDateTime zdt) {
+        return zdt.format(DateTimeFormatter.ofPattern("hh:mm:ss a"));
     }
 }
