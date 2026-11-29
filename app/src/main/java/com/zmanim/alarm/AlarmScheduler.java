@@ -20,6 +20,7 @@ public class AlarmScheduler {
             "Mincha Gedola (6.5 Hrs)",
             "Mincha Gedola (+30 Min)",
             "Sunset (Shkiah)",
+            "Tzeit (Geonim / 18m)",
             "Midnight (Chatzot Layla)"
     };
 
