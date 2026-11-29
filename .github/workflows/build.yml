@@ -15,6 +15,58 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
+      - name: Generate App Icons
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 -c '
+          import os
+          from PIL import Image, ImageDraw
+
+          densities = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+
+          for folder, size in densities.items():
+              out_dir = os.path.join("app/src/main/res", folder)
+              os.makedirs(out_dir, exist_ok=True)
+              img = Image.new("RGBA", (size, size), (11, 19, 43, 255))
+              d = ImageDraw.Draw(img)
+              s = size / 108.0
+
+              d.polygon([(0,0), (108*s,0), (108*s,42*s), (0,68*s)], fill=(28, 37, 65, 255))
+              d.polygon([(0,45*s), (108*s,22*s), (108*s,58*s), (0,82*s)], fill=(58, 80, 107, 140))
+              d.pieslice([20*s, 48*s, 88*s, 84*s], 180, 360, fill=(252, 163, 17, 70))
+
+              d.arc([28*s, 20*s, 80*s, 72*s], 185, 255, fill=(252, 163, 17, 255), width=max(2, int(2.6*s)))
+              d.arc([28*s, 20*s, 80*s, 72*s], 285, 355, fill=(91, 192, 190, 255), width=max(2, int(2.6*s)))
+
+              d.pieslice([30*s, 18*s, 46*s, 34*s], 140, 320, fill=(252, 163, 17, 255))
+              d.pieslice([62*s, 18*s, 78*s, 34*s], 220, 40, fill=(252, 163, 17, 255))
+              d.line([(43*s, 62*s), (38*s, 69*s)], fill=(252, 163, 17, 255), width=max(2, int(2.5*s)))
+              d.line([(65*s, 62*s), (70*s, 69*s)], fill=(252, 163, 17, 255), width=max(2, int(2.5*s)))
+
+              d.ellipse([36*s, 28*s, 72*s, 64*s], fill=(20, 33, 61, 255), outline=(255, 255, 255, 255), width=max(2, int(2.8*s)))
+              d.line([(54*s, 46*s), (54*s, 34*s)], fill=(111, 255, 233, 255), width=max(2, int(2.4*s)))
+              d.line([(54*s, 46*s), (63*s, 49*s)], fill=(252, 163, 17, 255), width=max(2, int(2.4*s)))
+
+              w = max(1, int(1.9*s))
+              c = (255, 255, 255, 255)
+              d.line([(23*s,76*s),(30*s,76*s),(23*s,85*s),(30*s,85*s)], fill=c, width=w)
+              d.line([(33*s,85*s),(33*s,76*s),(37*s,82*s),(41*s,76*s),(41*s,85*s)], fill=c, width=w)
+              d.line([(44*s,85*s),(47.5*s,76*s),(51*s,85*s)], fill=c, width=w)
+              d.line([(45.2*s,82*s),(49.8*s,82*s)], fill=c, width=w)
+              d.line([(54*s,85*s),(54*s,76*s),(59.5*s,85*s),(59.5*s,76*s)], fill=c, width=w)
+              d.line([(62.5*s,85*s),(62.5*s,76*s),(68*s,85*s),(68*s,76*s)], fill=c, width=w)
+              d.line([(71.5*s,76*s),(71.5*s,85*s)], fill=c, width=w)
+              d.line([(75*s,85*s),(75*s,76*s),(79*s,82*s),(83*s,76*s),(83*s,85*s)], fill=c, width=w)
+
+              img.save(os.path.join(out_dir, "ic_launcher.png"))
+          print("Icons generated successfully")
+          '
       - name: Build Debug APK
         run: |
           export ANDROID_HOME=/usr/local/lib/android/sdk
