@@ -11,7 +11,6 @@ import java.util.Map;
 public class ZmanimCalculator {
 
     private static final double ZENITH_OFFICIAL = 90.83333333333333; // Official sunrise/sunset (90° 50')
-    private static final double ZENITH_TZEIT_8_5 = 98.5;             // Tzeit HaKochavim (8.5° below horizon)
 
     public static class DailyZmanim {
         public final LocalDate date;
@@ -52,7 +51,7 @@ public class ZmanimCalculator {
             map.put("Mincha Gedola (6.5 Hrs)", minchaGedolaProportional);
             map.put("Mincha Gedola (+30 Min)", minchaGedolaFixed30);
             map.put("Sunset (Shkiah)", sunset);
-            map.put("Tzeit HaKochavim (8.5°)", tzeit);
+            map.put("Tzeit (Geonim / 18m)", tzeit);
             map.put("Midnight (Chatzot Layla)", midnight);
             return map;
         }
@@ -61,7 +60,7 @@ public class ZmanimCalculator {
     public static DailyZmanim calculate(LocalDate date, double latitude, double longitude, ZoneId zoneId) {
         ZonedDateTime sunrise = calculateSolarEvent(date, latitude, longitude, zoneId, true, ZENITH_OFFICIAL);
         ZonedDateTime sunset = calculateSolarEvent(date, latitude, longitude, zoneId, false, ZENITH_OFFICIAL);
-        ZonedDateTime tzeit = calculateSolarEvent(date, latitude, longitude, zoneId, false, ZENITH_TZEIT_8_5);
+        ZonedDateTime tzeit = sunset.plusMinutes(18); // Geonim / GRA (3/4 Mil at 24m/Mil)
 
         long dayLengthMillis = sunset.toInstant().toEpochMilli() - sunrise.toInstant().toEpochMilli();
         double shaahZmanisMillis = dayLengthMillis / 12.0;
