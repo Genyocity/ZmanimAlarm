@@ -2,8 +2,6 @@ package com.zmanim.alarm;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import org.json.JSONArray;
-import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -20,17 +18,17 @@ public class AlarmStorage {
         public String label;
         public boolean enabled;
         public int minutesBefore;
-        public Set<Integer> activeDays; // 1 = Monday ... 7 = Sunday (java.time.DayOfWeek)
+        public Set<Integer> activeDays; // 1 = Monday ... 7 = Sunday
         public String audioUri;
         public int blareSeconds;
         public int snoozeMinutes;
         public int maxRepeats;
-        public int loudnessPercent; // 10 to 100
+        public int loudnessPercent;
 
-        public AlarmConfig(String alarmId, String zmanKey, String label, boolean enabled,
-                           int minutesBefore, Set<Integer> activeDays, String audioUri,
-                           int blareSeconds, int snoozeMinutes, int maxRepeats, int loudnessPercent) {
-            this.alarmId = (alarmId == null || alarmId.isEmpty()) ? UUID.randomUUID().toString() : alarmId;
+        public AlarmConfig(String alarmId, String zmanKey, String label, boolean enabled, int minutesBefore,
+                           Set<Integer> activeDays, String audioUri, int blareSeconds,
+                           int snoozeMinutes, int maxRepeats, int loudnessPercent) {
+            this.alarmId = alarmId;
             this.zmanKey = zmanKey;
             this.label = label == null ? "" : label;
             this.enabled = enabled;
@@ -71,151 +69,156 @@ public class AlarmStorage {
         return getPrefs(context).getBoolean("auto_gps", true);
     }
 
-    private static Set<Integer> allDaysSet() {
-        Set<Integer> s = new HashSet<>();
-        for (int i = 1; i <= 7; i++) s.add(i);
-        return s;
+    private static Set<Integer> defaultAllDays() {
+        Set<Integer> days = new HashSet<>();
+        for (int i = 1; i <= 7; i++) days.add(i);
+        return days;
     }
 
     public static List<AlarmConfig> getAlarmsForZman(Context context, String zmanKey) {
         SharedPreferences prefs = getPrefs(context);
-        String listKey = "alarms_list_" + zmanKey;
-        String rawJson = prefs.getString(listKey, null);
-        List<AlarmConfig> list = new ArrayList<>();
+        String listKey = "zman_alarm_ids_" + zmanKey;
+        String rawIds = prefs.getString(listKey, null);
 
-        if (rawJson != null) {
-            try {
-                JSONArray arr = new JSONArray(rawJson);
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject obj = arr.getJSONObject(i);
-                    Set<Integer> days = new HashSet<>();
-                    JSONArray daysArr = obj.optJSONArray("activeDays");
-                    if (daysArr != null) {
-                        for (int j = 0; j < daysArr.length(); j++) {
-                            days.add(daysArr.getInt(j));
-                        }
-                    } else {
-                        days = allDaysSet();
-                    }
-                    list.add(new AlarmConfig(
-                            obj.optString("alarmId", UUID.randomUUID().toString()),
-                            zmanKey,
-                            obj.optString("label", ""),
-                            obj.optBoolean("enabled", false),
-                            obj.optInt("minutesBefore", 15),
-                            days,
-                            obj.optString("audioUri", ""),
-                            obj.optInt("blareSeconds", 30),
-                            obj.optInt("snoozeMinutes", 5),
-                            obj.optInt("maxRepeats", 3),
-                            obj.optInt("loudnessPercent", 95)
-                    ));
-                }
-            } catch (Exception ignored) {
+        List<AlarmConfig> result = new ArrayList<>();
+
+        if (rawIds == null) {
+            String legacyPrefix = "alarm_" + zmanKey + "_";
+            String defaultId = UUID.randomUUID().toString();
+            boolean enabled = prefs.getBoolean(legacyPrefix + "enabled", false);
+            int minBefore = prefs.getInt(legacyPrefix + "minutesBefore", 15);
+            String audio = prefs.getString(legacyPrefix + "audioUri", "");
+            int blare = prefs.getInt(legacyPrefix + "blareSeconds", 30);
+            int snooze = prefs.getInt(legacyPrefix + "snoozeMinutes", 5);
+            int repeats = prefs.getInt(legacyPrefix + "maxRepeats", 3);
+            int loud = prefs.getInt(legacyPrefix + "loudnessPercent", 95);
+
+            Set<String> savedDays = prefs.getStringSet(legacyPrefix + "days", null);
+            Set<Integer> activeDays = new HashSet<>();
+            if (savedDays != null) {
+                for (String s : savedDays) activeDays.add(Integer.parseInt(s));
+            } else {
+                activeDays = defaultAllDays();
             }
-            return list;
+
+            AlarmConfig initial = new AlarmConfig(defaultId, zmanKey, "", enabled, minBefore,
+                    activeDays, audio, blare, snooze, repeats, loud);
+            saveSingleAlarm(context, initial);
+            prefs.edit().putString(listKey, defaultId).apply();
+            result.add(initial);
+            return result;
         }
 
-        // Migrate legacy single-alarm entry if present, otherwise initialize 1 default alarm
-        String prefix = "alarm_" + zmanKey + "_";
-        boolean enabled = prefs.getBoolean(prefix + "enabled", false);
-        int minutesBefore = prefs.getInt(prefix + "minutesBefore", 15);
-        String audioUri = prefs.getString(prefix + "audioUri", "");
-        int blareSeconds = prefs.getInt(prefix + "blareSeconds", 30);
-        int snoozeMinutes = prefs.getInt(prefix + "snoozeMinutes", 5);
-        int maxRepeats = prefs.getInt(prefix + "maxRepeats", 3);
-        int loudness = prefs.getInt(prefix + "loudnessPercent", 95);
+        if (rawIds.trim().isEmpty()) {
+            return result;
+        }
 
-        Set<String> savedDays = prefs.getStringSet(prefix + "days", null);
+        String[] ids = rawIds.split(",");
+        for (String id : ids) {
+            String cleanId = id.trim();
+            if (!cleanId.isEmpty()) {
+                AlarmConfig cfg = getAlarmById(context, zmanKey, cleanId);
+                if (cfg != null) result.add(cfg);
+            }
+        }
+        return result;
+    }
+
+    public static AlarmConfig getAlarmById(Context context, String zmanKey, String alarmId) {
+        SharedPreferences prefs = getPrefs(context);
+        String p = "cfg_" + alarmId + "_";
+        if (!prefs.contains(p + "zmanKey") && !prefs.contains(p + "minutesBefore")) {
+            return null;
+        }
+        String label = prefs.getString(p + "label", "");
+        boolean enabled = prefs.getBoolean(p + "enabled", false);
+        int minutesBefore = prefs.getInt(p + "minutesBefore", 15);
+        String audioUri = prefs.getString(p + "audioUri", "");
+        int blareSeconds = prefs.getInt(p + "blareSeconds", 30);
+        int snoozeMinutes = prefs.getInt(p + "snoozeMinutes", 5);
+        int maxRepeats = prefs.getInt(p + "maxRepeats", 3);
+        int loudnessPercent = prefs.getInt(p + "loudnessPercent", 95);
+
+        Set<String> savedDays = prefs.getStringSet(p + "days", null);
         Set<Integer> activeDays = new HashSet<>();
         if (savedDays != null) {
             for (String s : savedDays) activeDays.add(Integer.parseInt(s));
         } else {
-            activeDays = allDaysSet();
+            activeDays = defaultAllDays();
         }
 
-        AlarmConfig defaultCfg = new AlarmConfig(
-                UUID.randomUUID().toString(), zmanKey, "", enabled, minutesBefore,
-                activeDays, audioUri, blareSeconds, snoozeMinutes, maxRepeats, loudness
-        );
-        list.add(defaultCfg);
-        saveAlarmsForZman(context, zmanKey, list);
-        return list;
+        return new AlarmConfig(alarmId, zmanKey, label, enabled, minutesBefore,
+                activeDays, audioUri, blareSeconds, snoozeMinutes, maxRepeats, loudnessPercent);
     }
 
-    public static void saveAlarmsForZman(Context context, String zmanKey, List<AlarmConfig> list) {
-        JSONArray arr = new JSONArray();
-        for (AlarmConfig cfg : list) {
-            try {
-                JSONObject obj = new JSONObject();
-                obj.put("alarmId", cfg.alarmId);
-                obj.put("zmanKey", cfg.zmanKey);
-                obj.put("label", cfg.label);
-                obj.put("enabled", cfg.enabled);
-                obj.put("minutesBefore", cfg.minutesBefore);
-                JSONArray daysArr = new JSONArray();
-                for (Integer d : cfg.activeDays) daysArr.put(d);
-                obj.put("activeDays", daysArr);
-                obj.put("audioUri", cfg.audioUri);
-                obj.put("blareSeconds", cfg.blareSeconds);
-                obj.put("snoozeMinutes", cfg.snoozeMinutes);
-                obj.put("maxRepeats", cfg.maxRepeats);
-                obj.put("loudnessPercent", cfg.loudnessPercent);
-                arr.put(obj);
-            } catch (Exception ignored) {
-            }
+    public static void saveSingleAlarm(Context context, AlarmConfig config) {
+        Set<String> dayStrings = new HashSet<>();
+        for (Integer d : config.activeDays) {
+            dayStrings.add(String.valueOf(d));
         }
-        getPrefs(context).edit().putString("alarms_list_" + zmanKey, arr.toString()).apply();
-    }
+        String p = "cfg_" + config.alarmId + "_";
+        getPrefs(context).edit()
+                .putString(p + "zmanKey", config.zmanKey)
+                .putString(p + "label", config.label == null ? "" : config.label)
+                .putBoolean(p + "enabled", config.enabled)
+                .putInt(p + "minutesBefore", config.minutesBefore)
+                .putStringSet(p + "days", dayStrings)
+                .putString(p + "audioUri", config.audioUri == null ? "" : config.audioUri)
+                .putInt(p + "blareSeconds", config.blareSeconds)
+                .putInt(p + "snoozeMinutes", config.snoozeMinutes)
+                .putInt(p + "maxRepeats", config.maxRepeats)
+                .putInt(p + "loudnessPercent", config.loudnessPercent)
+                .apply();
 
-    public static AlarmConfig getAlarmById(Context context, String alarmId) {
-        if (alarmId == null) return null;
-        for (String zmanKey : AlarmScheduler.ALL_ZMAN_KEYS) {
-            for (AlarmConfig cfg : getAlarmsForZman(context, zmanKey)) {
-                if (alarmId.equals(cfg.alarmId)) {
-                    return cfg;
-                }
+        SharedPreferences prefs = getPrefs(context);
+        String listKey = "zman_alarm_ids_" + config.zmanKey;
+        String rawIds = prefs.getString(listKey, "");
+        List<String> idList = new ArrayList<>();
+        if (rawIds != null && !rawIds.trim().isEmpty()) {
+            for (String s : rawIds.split(",")) {
+                if (!s.trim().isEmpty()) idList.add(s.trim());
             }
         }
-        return null;
+        if (!idList.contains(config.alarmId)) {
+            idList.add(config.alarmId);
+            prefs.edit().putString(listKey, String.join(",", idList)).apply();
+        }
     }
 
     public static AlarmConfig addNewAlarm(Context context, String zmanKey) {
-        List<AlarmConfig> list = getAlarmsForZman(context, zmanKey);
-        int suggestedOffset = 15 + (list.size() * 15);
-        AlarmConfig created = new AlarmConfig(
-                UUID.randomUUID().toString(), zmanKey, "", false, suggestedOffset,
-                allDaysSet(), "", 30, 5, 3, 95
-        );
-        list.add(created);
-        saveAlarmsForZman(context, zmanKey, list);
+        String newId = UUID.randomUUID().toString();
+        AlarmConfig created = new AlarmConfig(newId, zmanKey, "", false, 15,
+                defaultAllDays(), "", 30, 5, 3, 95);
+        saveSingleAlarm(context, created);
         return created;
     }
 
-    public static void saveSingleAlarm(Context context, AlarmConfig updated) {
-        List<AlarmConfig> list = getAlarmsForZman(context, updated.zmanKey);
-        boolean replaced = false;
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).alarmId.equals(updated.alarmId)) {
-                list.set(i, updated);
-                replaced = true;
-                break;
-            }
-        }
-        if (!replaced) {
-            list.add(updated);
-        }
-        saveAlarmsForZman(context, updated.zmanKey, list);
-    }
-
     public static void deleteAlarm(Context context, String zmanKey, String alarmId) {
-        List<AlarmConfig> list = getAlarmsForZman(context, zmanKey);
-        List<AlarmConfig> filtered = new ArrayList<>();
-        for (AlarmConfig cfg : list) {
-            if (!cfg.alarmId.equals(alarmId)) {
-                filtered.add(cfg);
+        SharedPreferences prefs = getPrefs(context);
+        String listKey = "zman_alarm_ids_" + zmanKey;
+        String rawIds = prefs.getString(listKey, "");
+        List<String> updated = new ArrayList<>();
+        if (rawIds != null && !rawIds.trim().isEmpty()) {
+            for (String s : rawIds.split(",")) {
+                String clean = s.trim();
+                if (!clean.isEmpty() && !clean.equals(alarmId)) {
+                    updated.add(clean);
+                }
             }
         }
-        saveAlarmsForZman(context, zmanKey, filtered);
+        String p = "cfg_" + alarmId + "_";
+        prefs.edit()
+                .putString(listKey, String.join(",", updated))
+                .remove(p + "zmanKey")
+                .remove(p + "label")
+                .remove(p + "enabled")
+                .remove(p + "minutesBefore")
+                .remove(p + "days")
+                .remove(p + "audioUri")
+                .remove(p + "blareSeconds")
+                .remove(p + "snoozeMinutes")
+                .remove(p + "maxRepeats")
+                .remove(p + "loudnessPercent")
+                .apply();
     }
 }
