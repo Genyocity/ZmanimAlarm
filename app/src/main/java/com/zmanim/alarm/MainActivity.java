@@ -19,6 +19,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -34,6 +35,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.zone.ZoneOffsetTransition;
+import java.util.Calendar;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -47,9 +49,19 @@ public class MainActivity extends Activity {
     private LocalDate selectedDate = LocalDate.now();
     private LinearLayout zmanimListContainer;
     private TextView dateHeaderText;
+    private TextView hebrewDateHeaderText;
     private TextView dstBannerText;
     private TextView locationText;
     private Switch autoGpsSwitch;
+
+    // Collapsible Mishnah Berurah Halakha Yomit views
+    private boolean halakhaExpanded = false;
+    private TextView halakhaToggleBtn;
+    private LinearLayout halakhaContentLayout;
+    private TextView halakhaTitleView;
+    private TextView halakhaHebrewView;
+    private TextView halakhaEnglishView;
+    private TextView halakhaStatusView;
 
     private String pendingAudioUri = "";
     private TextView pendingAudioLabel;
@@ -86,7 +98,7 @@ public class MainActivity extends Activity {
 
         LinearLayout locBtnRow = new LinearLayout(this);
         locBtnRow.setOrientation(LinearLayout.HORIZONTAL);
-        locBtnRow.setPadding(0, 4, 0, 24);
+        locBtnRow.setPadding(0, 4, 0, 20);
 
         Button gpsBtn = new Button(this);
         gpsBtn.setText("Refresh GPS Now");
@@ -110,10 +122,18 @@ public class MainActivity extends Activity {
         dateHeaderText.setGravity(Gravity.CENTER);
         root.addView(dateHeaderText);
 
+        hebrewDateHeaderText = new TextView(this);
+        hebrewDateHeaderText.setTextSize(16f);
+        hebrewDateHeaderText.setTypeface(null, Typeface.BOLD);
+        hebrewDateHeaderText.setTextColor(Color.parseColor("#4A148C"));
+        hebrewDateHeaderText.setGravity(Gravity.CENTER);
+        hebrewDateHeaderText.setPadding(0, 4, 0, 8);
+        root.addView(hebrewDateHeaderText);
+
         LinearLayout dateNavRow = new LinearLayout(this);
         dateNavRow.setOrientation(LinearLayout.HORIZONTAL);
         dateNavRow.setGravity(Gravity.CENTER);
-        dateNavRow.setPadding(0, 8, 0, 12);
+        dateNavRow.setPadding(0, 4, 0, 12);
 
         Button prevDayBtn = new Button(this);
         prevDayBtn.setText("< Prev");
@@ -145,6 +165,60 @@ public class MainActivity extends Activity {
         dateNavRow.addView(nextDayBtn);
         root.addView(dateNavRow);
 
+        // Collapsible Mishnah Berurah Halakha Yomit Card
+        LinearLayout halakhaCard = new LinearLayout(this);
+        halakhaCard.setOrientation(LinearLayout.VERTICAL);
+        halakhaCard.setBackgroundColor(Color.parseColor("#F3E5F5"));
+        halakhaCard.setPadding(24, 18, 24, 18);
+        LinearLayout.LayoutParams hCardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        hCardParams.setMargins(0, 4, 0, 14);
+        halakhaCard.setLayoutParams(hCardParams);
+
+        halakhaToggleBtn = new TextView(this);
+        halakhaToggleBtn.setTextSize(16f);
+        halakhaToggleBtn.setTypeface(null, Typeface.BOLD);
+        halakhaToggleBtn.setTextColor(Color.parseColor("#4A148C"));
+        halakhaToggleBtn.setOnClickListener(v -> {
+            halakhaExpanded = !halakhaExpanded;
+            halakhaContentLayout.setVisibility(halakhaExpanded ? View.VISIBLE : View.GONE);
+            refreshHalakhaSection();
+        });
+        halakhaCard.addView(halakhaToggleBtn);
+
+        halakhaContentLayout = new LinearLayout(this);
+        halakhaContentLayout.setOrientation(LinearLayout.VERTICAL);
+        halakhaContentLayout.setVisibility(View.GONE);
+        halakhaContentLayout.setPadding(0, 12, 0, 0);
+
+        halakhaTitleView = new TextView(this);
+        halakhaTitleView.setTextSize(15f);
+        halakhaTitleView.setTypeface(null, Typeface.BOLD);
+        halakhaTitleView.setTextColor(Color.parseColor("#311B92"));
+        halakhaContentLayout.addView(halakhaTitleView);
+
+        halakhaHebrewView = new TextView(this);
+        halakhaHebrewView.setTextSize(16f);
+        halakhaHebrewView.setTextColor(Color.BLACK);
+        halakhaHebrewView.setPadding(0, 10, 0, 10);
+        halakhaContentLayout.addView(halakhaHebrewView);
+
+        halakhaEnglishView = new TextView(this);
+        halakhaEnglishView.setTextSize(14f);
+        halakhaEnglishView.setTextColor(Color.DKGRAY);
+        halakhaEnglishView.setPadding(0, 4, 0, 10);
+        halakhaContentLayout.addView(halakhaEnglishView);
+
+        halakhaStatusView = new TextView(this);
+        halakhaStatusView.setTextSize(12f);
+        halakhaStatusView.setTextColor(Color.parseColor("#6A1B9A"));
+        halakhaContentLayout.addView(halakhaStatusView);
+
+        halakhaCard.addView(halakhaContentLayout);
+        root.addView(halakhaCard);
+
         // Clock Change / DST Indicator
         dstBannerText = new TextView(this);
         dstBannerText.setTextSize(14f);
@@ -163,6 +237,9 @@ public class MainActivity extends Activity {
         requestPermissionsAndFetchLocation(AlarmStorage.isAutoGpsEnabled(this), false);
         checkExactAlarmPermission();
         refreshDisplay();
+
+        // Sync 30-day rolling Mishnah Berurah Yomi buffer in background
+        HalakhaYomitProvider.ensureRollingBufferSynced(this, () -> runOnUiThread(this::refreshHalakhaSection));
     }
 
     @Override
@@ -171,13 +248,25 @@ public class MainActivity extends Activity {
         if (AlarmStorage.isAutoGpsEnabled(this)) {
             fetchFreshLocation(false);
         }
-        refreshDisplay();
+        HalakhaYomitProvider.ensureRollingBufferSynced(this, () -> runOnUiThread(this::refreshHalakhaSection));
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         stopActiveLocationUpdates();
+    }
+
+    private void refreshHalakhaSection() {
+        HalakhaYomitProvider.DailyHalakha item = HalakhaYomitProvider.getForDate(this, selectedDate);
+        String arrow = halakhaExpanded ? "▼ " : "▶ ";
+        halakhaToggleBtn.setText(arrow + "Halakha Yomit (Mishnah Berurah — Siman " + item.siman + ")");
+        halakhaTitleView.setText(item.referenceTitle);
+        halakhaHebrewView.setText(item.hebrewText);
+        halakhaEnglishView.setText(item.englishSummary);
+        halakhaStatusView.setText(item.isLiveFetched
+                ? "30-Day Rolling Cache Active (Hebrew + English Summary)"
+                : "Offline Digest Active (Syncs next 30 days automatically when online)");
     }
 
     private void refreshDisplay() {
@@ -188,6 +277,9 @@ public class MainActivity extends Activity {
 
         DateTimeFormatter dateFmt = DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy");
         dateHeaderText.setText(selectedDate.format(dateFmt));
+        hebrewDateHeaderText.setText(HebrewCalendarHelper.formatHebrewDate(selectedDate));
+
+        refreshHalakhaSection();
 
         ZoneId zoneId = ZoneId.systemDefault();
         ZmanimCalculator.DailyZmanim daily = ZmanimCalculator.calculate(selectedDate, lat, lon, zoneId);
@@ -210,9 +302,9 @@ public class MainActivity extends Activity {
             dstBannerText.setText(dstStatus);
         }
 
-        DateTimeFormatter nextTriggerFmt = DateTimeFormatter.ofPattern("EEE, MMM d 'at' hh:mm:ss a");
-        zmanimListContainer.removeAllViews();
+        DateTimeFormatter nextRingFmt = DateTimeFormatter.ofPattern("EEE, MMM d 'at' hh:mm:ss a");
 
+        zmanimListContainer.removeAllViews();
         for (Map.Entry<String, ZonedDateTime> entry : daily.asOrderedMap().entrySet()) {
             String zmanKey = entry.getKey();
             ZonedDateTime time = entry.getValue();
@@ -226,7 +318,7 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
             );
-            params.setMargins(0, 0, 0, 18);
+            params.setMargins(0, 0, 0, 16);
             card.setLayoutParams(params);
 
             LinearLayout topRow = new LinearLayout(this);
@@ -247,67 +339,72 @@ public class MainActivity extends Activity {
             topRow.addView(timeView);
             card.addView(topRow);
 
-            // Render every alarm configured for this Zman
             for (int idx = 0; idx < alarms.size(); idx++) {
                 AlarmStorage.AlarmConfig cfg = alarms.get(idx);
+
                 LinearLayout alarmBox = new LinearLayout(this);
                 alarmBox.setOrientation(LinearLayout.VERTICAL);
                 alarmBox.setBackgroundColor(Color.WHITE);
-                alarmBox.setPadding(18, 14, 18, 14);
+                alarmBox.setPadding(16, 12, 16, 12);
                 LinearLayout.LayoutParams boxParams = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                 );
-                boxParams.setMargins(0, 12, 0, 4);
+                boxParams.setMargins(0, 10, 0, 4);
                 alarmBox.setLayoutParams(boxParams);
 
-                TextView alarmSummary = new TextView(this);
-                String labelPrefix = alarms.size() > 1 ? "Alarm #" + (idx + 1) + ": " : "";
-                if (cfg.enabled) {
-                    alarmSummary.setText(labelPrefix + cfg.minutesBefore + "m before | Vol " + cfg.volumePercent
-                            + "% | Blare " + cfg.blareSeconds + "s | Snooze " + cfg.snoozeMinutes + "m (" + cfg.maxRepeats + "x)");
-                    alarmSummary.setTextColor(Color.parseColor("#0D47A1"));
-                    alarmSummary.setTypeface(null, Typeface.BOLD);
-                } else {
-                    alarmSummary.setText(labelPrefix + "OFF (" + cfg.minutesBefore + "m before)");
-                    alarmSummary.setTextColor(Color.GRAY);
-                }
-                alarmBox.addView(alarmSummary);
+                String displayTitle = (cfg.label != null && !cfg.label.trim().isEmpty())
+                        ? cfg.label.trim()
+                        : ("Alarm #" + (idx + 1));
+
+                TextView alarmTitle = new TextView(this);
+                alarmTitle.setTextSize(14f);
+                alarmTitle.setTypeface(null, Typeface.BOLD);
+
+                TextView nextRingView = new TextView(this);
+                nextRingView.setTextSize(13f);
+                nextRingView.setPadding(0, 2, 0, 8);
 
                 if (cfg.enabled) {
-                    ZonedDateTime nextTrigger = AlarmScheduler.getNextTriggerTime(this, cfg);
-                    TextView nextTimeView = new TextView(this);
+                    alarmTitle.setText(displayTitle + " — ON (" + cfg.minutesBefore + "m before | Vol "
+                            + cfg.volumePercent + "% | Blare " + cfg.blareSeconds + "s)");
+                    alarmTitle.setTextColor(Color.parseColor("#0D47A1"));
+
+                    ZonedDateTime nextTrigger = AlarmScheduler.findNextTriggerTime(this, cfg);
                     if (nextTrigger != null) {
-                        nextTimeView.setText("Next ring: " + nextTrigger.format(nextTriggerFmt));
-                        nextTimeView.setTextColor(Color.parseColor("#2E7D32"));
+                        nextRingView.setText("Next ring: " + nextTrigger.format(nextRingFmt));
+                        nextRingView.setTextColor(Color.parseColor("#1B5E20"));
                     } else {
-                        nextTimeView.setText("Next ring: No days selected");
-                        nextTimeView.setTextColor(Color.parseColor("#C62828"));
+                        nextRingView.setText("Next ring: No day of week selected");
+                        nextRingView.setTextColor(Color.parseColor("#E65100"));
                     }
-                    nextTimeView.setTextSize(13f);
-                    nextTimeView.setPadding(0, 4, 0, 6);
-                    alarmBox.addView(nextTimeView);
+                } else {
+                    alarmTitle.setText(displayTitle + " — OFF (" + cfg.minutesBefore + "m before)");
+                    alarmTitle.setTextColor(Color.GRAY);
+                    nextRingView.setText("Next ring: Disabled");
+                    nextRingView.setTextColor(Color.GRAY);
                 }
+
+                alarmBox.addView(alarmTitle);
+                alarmBox.addView(nextRingView);
 
                 LinearLayout btnRow = new LinearLayout(this);
                 btnRow.setOrientation(LinearLayout.HORIZONTAL);
-                btnRow.setPadding(0, 6, 0, 0);
 
                 Button editBtn = new Button(this);
-                editBtn.setText("Configure");
-                editBtn.setOnClickListener(v -> showAlarmConfigDialog(zmanKey, cfg.alarmId));
+                editBtn.setText("Edit");
+                editBtn.setOnClickListener(v -> showAlarmConfigDialog(cfg));
                 btnRow.addView(editBtn);
 
                 if (alarms.size() > 1) {
-                    Button deleteBtn = new Button(this);
-                    deleteBtn.setText("Delete");
-                    deleteBtn.setTextColor(Color.parseColor("#C62828"));
-                    deleteBtn.setOnClickListener(v -> {
-                        AlarmScheduler.cancelAlarm(this, zmanKey, cfg.alarmId);
+                    Button delBtn = new Button(this);
+                    delBtn.setText("Delete");
+                    delBtn.setTextColor(Color.parseColor("#C62828"));
+                    delBtn.setOnClickListener(v -> {
                         AlarmStorage.deleteAlarm(this, zmanKey, cfg.alarmId);
                         refreshDisplay();
                     });
-                    btnRow.addView(deleteBtn);
+                    btnRow.addView(delBtn);
                 }
 
                 alarmBox.addView(btnRow);
@@ -316,16 +413,9 @@ public class MainActivity extends Activity {
 
             Button addAlarmBtn = new Button(this);
             addAlarmBtn.setText("+ Add Another Alarm for " + zmanKey);
-            LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-            );
-            addParams.setMargins(0, 10, 0, 0);
-            addAlarmBtn.setLayoutParams(addParams);
             addAlarmBtn.setOnClickListener(v -> {
-                int suggestedOffset = (alarms.size() + 1) * 15;
-                AlarmStorage.AlarmConfig created = AlarmStorage.createNewAlarmForZman(this, zmanKey, suggestedOffset);
-                showAlarmConfigDialog(zmanKey, created.alarmId);
+                AlarmStorage.AlarmConfig created = AlarmStorage.addNewAlarm(this, zmanKey);
+                showAlarmConfigDialog(created);
             });
             card.addView(addAlarmBtn);
 
@@ -333,8 +423,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showAlarmConfigDialog(String zmanKey, String alarmId) {
-        AlarmStorage.AlarmConfig cfg = AlarmStorage.getAlarmById(this, zmanKey, alarmId);
+    private void showAlarmConfigDialog(AlarmStorage.AlarmConfig cfg) {
         pendingAudioUri = cfg.audioUri;
 
         ScrollView scroll = new ScrollView(this);
@@ -348,21 +437,26 @@ public class MainActivity extends Activity {
         enabledSwitch.setChecked(cfg.enabled);
         layout.addView(enabledSwitch);
 
-        EditText minBeforeInput = addLabeledNumberInput(layout, "Minutes before Zman:", cfg.minutesBefore);
-        EditText blareSecInput = addLabeledNumberInput(layout, "Blare duration (seconds):", cfg.blareSeconds);
-        EditText snoozeMinInput = addLabeledNumberInput(layout, "Minutes between rings/snooze:", cfg.snoozeMinutes);
-        EditText maxRepeatsInput = addLabeledNumberInput(layout, "Max number of times it goes off:", cfg.maxRepeats);
+        TextView labelTitle = new TextView(this);
+        labelTitle.setText("Custom Alarm Name / Label:");
+        labelTitle.setPadding(0, 12, 0, 4);
+        layout.addView(labelTitle);
 
-        // Blast Loudness Level (10% - 100%, default 95%)
+        EditText labelInput = new EditText(this);
+        labelInput.setHint("e.g., Wake Up, Tallit, Final Shema");
+        labelInput.setText(cfg.label != null ? cfg.label : "");
+        layout.addView(labelInput);
+
+        EditText minBeforeInput = addLabeledNumberInput(layout, "Minutes before Zman:", cfg.minutesBefore);
+
         TextView volLabel = new TextView(this);
         volLabel.setText("Blast Loudness Level: " + cfg.volumePercent + "%");
         volLabel.setPadding(0, 16, 0, 4);
         layout.addView(volLabel);
 
         SeekBar volSeek = new SeekBar(this);
-        volSeek.setMax(90); // 0..90 mapped to 10%..100%
-        int initialProgress = Math.max(0, Math.min(90, cfg.volumePercent - 10));
-        volSeek.setProgress(initialProgress);
+        volSeek.setMax(90); // 10% to 100%
+        volSeek.setProgress(Math.max(0, Math.min(90, cfg.volumePercent - 10)));
         volSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -373,20 +467,12 @@ public class MainActivity extends Activity {
         });
         layout.addView(volSeek);
 
-        LinearLayout presetRow = new LinearLayout(this);
-        presetRow.setOrientation(LinearLayout.HORIZONTAL);
-        int[] presets = {50, 75, 95, 100};
-        for (int p : presets) {
-            Button pBtn = new Button(this);
-            pBtn.setText(p == 100 ? "MAX 100%" : p + "%");
-            pBtn.setOnClickListener(v -> volSeek.setProgress(p - 10));
-            presetRow.addView(pBtn);
-        }
-        layout.addView(presetRow);
+        EditText blareSecInput = addLabeledNumberInput(layout, "Blare duration (seconds):", cfg.blareSeconds);
+        EditText snoozeMinInput = addLabeledNumberInput(layout, "Minutes between rings/snooze:", cfg.snoozeMinutes);
+        EditText maxRepeatsInput = addLabeledNumberInput(layout, "Max number of times it goes off:", cfg.maxRepeats);
 
-        // Jewish Week Order: Sunday (7) through Saturday (6)
         TextView daysLabel = new TextView(this);
-        daysLabel.setText("Days of the Week (Sun – Sat):");
+        daysLabel.setText("Days of the Week (Sun - Sat):");
         daysLabel.setPadding(0, 16, 0, 8);
         layout.addView(daysLabel);
 
@@ -396,17 +482,18 @@ public class MainActivity extends Activity {
                 "Tue (Yom Shlishi)",
                 "Wed (Yom Revi'i)",
                 "Thu (Yom Chamishi)",
-                "Fri (Yom Shishi)",
+                "Fri (Erev Shabbat)",
                 "Sat (Shabbat)"
         };
-        int[] isoDayValues = {7, 1, 2, 3, 4, 5, 6};
+        int[] dayValues = {7, 1, 2, 3, 4, 5, 6};
+
         CheckBox[] dayBoxes = new CheckBox[7];
         LinearLayout daysRow = new LinearLayout(this);
         daysRow.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < 7; i++) {
             CheckBox cb = new CheckBox(this);
             cb.setText(dayNames[i]);
-            cb.setChecked(cfg.activeDays.contains(isoDayValues[i]));
+            cb.setChecked(cfg.activeDays.contains(dayValues[i]));
             dayBoxes[i] = cb;
             daysRow.addView(cb);
         }
@@ -429,16 +516,17 @@ public class MainActivity extends Activity {
         layout.addView(pickMp3Btn);
 
         new AlertDialog.Builder(this)
-                .setTitle("Alarm: " + zmanKey)
+                .setTitle("Alarm: " + cfg.zmanKey)
                 .setView(scroll)
                 .setPositiveButton("Save", (dialog, which) -> {
                     Set<Integer> selectedDays = new HashSet<>();
                     for (int i = 0; i < 7; i++) {
-                        if (dayBoxes[i].isChecked()) selectedDays.add(isoDayValues[i]);
+                        if (dayBoxes[i].isChecked()) selectedDays.add(dayValues[i]);
                     }
                     AlarmStorage.AlarmConfig updated = new AlarmStorage.AlarmConfig(
-                            alarmId,
-                            zmanKey,
+                            cfg.alarmId,
+                            cfg.zmanKey,
+                            labelInput.getText().toString().trim(),
                             enabledSwitch.isChecked(),
                             parseIntSafe(minBeforeInput.getText().toString(), 15),
                             selectedDays,
@@ -448,8 +536,8 @@ public class MainActivity extends Activity {
                             Math.max(1, parseIntSafe(maxRepeatsInput.getText().toString(), 3)),
                             volSeek.getProgress() + 10
                     );
-                    AlarmStorage.saveAlarmConfig(this, updated);
-                    ZonedDateTime nextTrigger = AlarmScheduler.scheduleAlarm(this, updated);
+                    AlarmStorage.saveSingleAlarm(this, updated);
+                    ZonedDateTime nextTrigger = AlarmScheduler.scheduleNextForAlarm(this, updated);
                     if (updated.enabled && nextTrigger != null) {
                         Toast.makeText(this, "Next alarm: " + nextTrigger.format(DateTimeFormatter.ofPattern("EEE MMM d, hh:mm:ss a")), Toast.LENGTH_LONG).show();
                     }
@@ -507,6 +595,7 @@ public class MainActivity extends Activity {
                 selectedDate.getMonthValue() - 1,
                 selectedDate.getDayOfMonth()
         );
+        dlg.getDatePicker().setFirstDayOfWeek(Calendar.SUNDAY);
         dlg.show();
     }
 
