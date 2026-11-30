@@ -1,56 +1,53 @@
 package com.zmanim.alarm;
 
+import android.icu.util.Calendar;
 import android.icu.util.HebrewCalendar;
 import android.icu.util.ULocale;
 import java.time.LocalDate;
 
 public class HebrewCalendarHelper {
 
-    private static final String[] MONTHS_REGULAR = {
+    private static final String[] HEBREW_MONTHS_REGULAR = {
             "Tishrei", "Cheshvan", "Kislev", "Tevet", "Shevat", "Adar",
-            "Nisan", "Iyar", "Sivan", "Tammuz", "Av", "Elul"
+            "Adar II", "Nisan", "Iyar", "Sivan", "Tammuz", "Av", "Elul"
     };
 
-    private static final String[] MONTHS_LEAP = {
-            "Tishrei", "Cheshvan", "Kislev", "Tevet", "Shevat", "Adar I", "Adar II",
-            "Nisan", "Iyar", "Sivan", "Tammuz", "Av", "Elul"
+    private static final String[] HEBREW_MONTHS_LEAP = {
+            "Tishrei", "Cheshvan", "Kislev", "Tevet", "Shevat", "Adar I",
+            "Adar II", "Nisan", "Iyar", "Sivan", "Tammuz", "Av", "Elul"
     };
 
-    public static String getHebrewDateString(LocalDate date) {
-        HebrewCalendar hc = new HebrewCalendar(ULocale.ENGLISH);
-        hc.set(date.getYear(), date.getMonthValue() - 1, date.getDayOfMonth(), 12, 0, 0);
+    public static String formatHebrewDate(LocalDate date) {
+        try {
+            HebrewCalendar hc = new HebrewCalendar(new ULocale("en_US@calendar=hebrew"));
+            hc.clear();
+            hc.set(Calendar.YEAR, date.getYear());
+            hc.set(Calendar.MONTH, date.getMonthValue() - 1);
+            hc.set(Calendar.DAY_OF_MONTH, date.getDayOfMonth());
 
-        int day = hc.get(HebrewCalendar.DAY_OF_MONTH);
-        int month = hc.get(HebrewCalendar.MONTH);
-        int year = hc.get(HebrewCalendar.YEAR);
+            // Convert from Gregorian fields properly via java.util.Date
+            java.util.GregorianCalendar gc = new java.util.GregorianCalendar(
+                    date.getYear(), date.getMonthValue() - 1, date.getDayOfMonth(), 12, 0);
+            hc.setTime(gc.getTime());
 
-        boolean isLeap = isHebrewLeapYear(year);
-        String monthName = getMonthName(month, isLeap);
+            int hDay = hc.get(Calendar.DAY_OF_MONTH);
+            int hMonth = hc.get(Calendar.MONTH);
+            int hYear = hc.get(Calendar.YEAR);
 
-        return day + " " + monthName + " " + year;
+            boolean isLeap = isHebrewLeapYear(hYear);
+            String monthName;
+            if (hMonth >= 0 && hMonth < HEBREW_MONTHS_LEAP.length) {
+                monthName = isLeap ? HEBREW_MONTHS_LEAP[hMonth] : HEBREW_MONTHS_REGULAR[hMonth];
+            } else {
+                monthName = "";
+            }
+            return hDay + " " + monthName + " " + hYear;
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private static boolean isHebrewLeapYear(int year) {
-        return ((7 * year + 1) % 19) < 7;
-    }
-
-    private static String getMonthName(int icuMonth, boolean isLeap) {
-        // ICU HebrewCalendar months: TISHRI=0, HESHVAN=1, KISLEV=2, TEVET=3, SHEVAT=4, ADAR_1=5, ADAR=6, NISAN=7, IYAR=8, SIVAN=9, TAMUZ=10, AV=11, ELUL=12
-        switch (icuMonth) {
-            case HebrewCalendar.TISHRI: return "Tishrei";
-            case HebrewCalendar.HESHVAN: return "Cheshvan";
-            case HebrewCalendar.KISLEV: return "Kislev";
-            case HebrewCalendar.TEVET: return "Tevet";
-            case HebrewCalendar.SHEVAT: return "Shevat";
-            case HebrewCalendar.ADAR_1: return "Adar I";
-            case HebrewCalendar.ADAR: return isLeap ? "Adar II" : "Adar";
-            case HebrewCalendar.NISAN: return "Nisan";
-            case HebrewCalendar.IYAR: return "Iyar";
-            case HebrewCalendar.SIVAN: return "Sivan";
-            case HebrewCalendar.TAMUZ: return "Tammuz";
-            case HebrewCalendar.AV: return "Av";
-            case HebrewCalendar.ELUL: return "Elul";
-            default: return "Hebrew Month";
-        }
+        return ((7 * year) + 1) % 19 < 7;
     }
 }

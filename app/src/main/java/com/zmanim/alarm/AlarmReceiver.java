@@ -22,7 +22,6 @@ public class AlarmReceiver extends BroadcastReceiver {
         if ("com.zmanim.alarm.TRIGGER_ALARM".equals(action)) {
             String zmanKey = intent.getStringExtra("zmanKey");
             String alarmId = intent.getStringExtra("alarmId");
-            if (alarmId == null) alarmId = "default";
             int attemptNumber = intent.getIntExtra("attemptNumber", 1);
             if (zmanKey == null) return;
 
